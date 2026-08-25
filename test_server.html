@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#07131e">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <title>UGTA Admin - Simulator</title>
 <link rel="icon" type="image/x-icon" href="img/logo.ico">
 <style>
@@ -470,531 +469,178 @@ body[data-device-choice="phone"] #staminaHud,body[data-device-choice="tablet"] #
 <script id="ugtaCloudLayer">
 (()=>{
   "use strict";
-  const SUPABASE_URL="https://kdjyqvddvenrwrnuhvoe.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY="sb_publishable__Axsm4CsWhdO4UmZ-TstDw_orxX5u39";
-  const REST_URL=`${SUPABASE_URL}/rest/v1/app_data`;
-  const exactKeys=new Set([
-    "mtaAdminProfileV2","mtaCityXP","mtaCityRep","mtaCityClosed","mtaYoutubeAccess","mtaSimSettings",
-    "mtaPermanentGarage","mtaAvailableAdminSkinsV2","mtaPublicTutorialActiveV1","mtaPublicTutorialDoneV1",
-    "mtaAdminMoneyV1","mtaPostTutorialOnlineV1","mtaVisualScaleV3","mtaDetectedSkinCatalogV6",
-    "mtaAssetLoaderSeenV3","mtaSelectedServerV1","mtaSelectedServerPingV1","mtaServerPingCacheV1",
-    "ugtaActiveServerV3","ugtaGlobalIdentityV1","ugtaDeviceChoiceV1"
-  ]);
-  // These values are rebuildable browser caches, not player progress. They stay in memory only.
-  const transientKeys=new Set([
-    "mtaAvailableAdminSkinsV2","mtaDetectedSkinCatalogV6","mtaAssetLoaderSeenV3",
-    "mtaSelectedServerPingV1","mtaServerPingCacheV1"
-  ]);
-  const isOwnedKey=key=>exactKeys.has(key)||String(key).startsWith("ugtaServerSlotV3:");
-  const nativeStorage=window.localStorage;
-  const legacy={};
-  const legacyKeys=[];
-  try{
-    for(let i=0;i<nativeStorage.length;i++){
-      const key=nativeStorage.key(i);
-      if(key&&isOwnedKey(key)){legacy[key]=nativeStorage.getItem(key);legacyKeys.push(key)}
-    }
-  }catch(error){console.warn("[UGTA] Не вдалося підготувати попереднє збереження.",error)}
 
-  const values=new Map(Object.entries(legacy));
+  /* ================================================================
+     UGTA LOCAL DATA LAYER
+     Повністю локальний режим: Supabase/БД більше не використовується.
+     Усі акаунти, паролі, профілі, серверні слоти, гараж, налаштування,
+     прогрес та дані браузера зберігаються у localStorage.
+     ================================================================ */
+  const ACCOUNT_DB_KEY='ugtaLocalAccountsV2';
+  const SESSION_KEY='ugtaLocalSessionV2';
+  const MACHINE_KEY='ugtaMachineIdentityV1';
+  const MANUAL_KEY='ugtaManualRegistrationV1';
+  const INTERNAL_KEYS=new Set([ACCOUNT_DB_KEY,SESSION_KEY,MANUAL_KEY]);
+
+  const nativeStorage=window.localStorage;
+  const readNativeJson=(key,fallback)=>{try{const v=JSON.parse(nativeStorage.getItem(key)||'null');return v??fallback}catch(_){return fallback}};
+  const writeNativeJson=(key,value)=>{try{nativeStorage.setItem(key,JSON.stringify(value))}catch(error){console.warn('[UGTA LOCAL] Не вдалося записати',key,error)}};
+  const makeId=()=>{
+    try{return crypto.randomUUID()}
+    catch(_){return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`}
+  };
+  const machineId=(()=>{
+    let id='';try{id=nativeStorage.getItem(MACHINE_KEY)||''}catch(_){}
+    if(!id){id=makeId();try{nativeStorage.setItem(MACHINE_KEY,id)}catch(_){}
+    }
+    return id;
+  })();
+  const machineSnapshot=()=>({
+    machineId,
+    userAgent:navigator.userAgent||'',platform:navigator.platform||'',language:navigator.language||'',languages:Array.isArray(navigator.languages)?[...navigator.languages]:[],
+    timezone:(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(_){return ''}})(),
+    timezoneOffset:new Date().getTimezoneOffset(),screen:{width:screen.width||0,height:screen.height||0,dpr:window.devicePixelRatio||1},
+    cores:navigator.hardwareConcurrency||0,memory:navigator.deviceMemory||0,touchPoints:navigator.maxTouchPoints||0,
+    deviceChoice:document.body?.dataset?.deviceChoice||'',updatedAt:new Date().toISOString()
+  });
+
+  const getAccounts=()=>{const db=readNativeJson(ACCOUNT_DB_KEY,{});return db&&typeof db==='object'&&!Array.isArray(db)?db:{}};
+  const saveAccounts=db=>writeNativeJson(ACCOUNT_DB_KEY,db);
+  const normalizeEmail=v=>String(v||'').trim().toLowerCase();
+  const normalizeLogin=v=>String(v||'').trim().toLowerCase();
+  const safeClone=v=>{try{return JSON.parse(JSON.stringify(v??{}))}catch(_){return {}}};
+  const accountPublicUser=account=>({
+    id:account.id,email:account.email,email_confirmed_at:account.createdAt,
+    created_at:account.createdAt,updated_at:account.updatedAt,
+    user_metadata:{...safeClone(account.metadata),login:account.login,gender:account.gender,referral_source:account.referralSource||'',promo_code:account.promoCode||''}
+  });
+
+  let currentUser=null,currentIdUser=null,saveTimer=0,saveInFlight=null,profilePatch={};
+  let authCallbackActive=false,authCallbackResolve=null,authCallbackPromise=Promise.resolve();
+  let values=new Map();
   let suppressChanges=false;
+
   const storage={
     get length(){return values.size},
     key(index){return [...values.keys()][Number(index)]??null},
     getItem(key){key=String(key);return values.has(key)?values.get(key):null},
-    setItem(key,value){values.set(String(key),String(value));if(!suppressChanges)cloud.scheduleSave()},
-    removeItem(key){values.delete(String(key));if(!suppressChanges)cloud.scheduleSave()},
-    clear(){values.clear();if(!suppressChanges)cloud.scheduleSave()},
-    export(){return Object.fromEntries([...values].filter(([key])=>!transientKeys.has(key)))},
-    replace(next){suppressChanges=true;try{values.clear();Object.entries(next&&typeof next==="object"?next:{}).forEach(([key,value])=>values.set(key,String(value)))}finally{suppressChanges=false}}
+    setItem(key,value){values.set(String(key),String(value));if(!suppressChanges)scheduleSave()},
+    removeItem(key){values.delete(String(key));if(!suppressChanges)scheduleSave()},
+    clear(){values.clear();if(!suppressChanges)scheduleSave()},
+    export(){return Object.fromEntries(values)},
+    replace(next){suppressChanges=true;try{values=new Map(Object.entries(next&&typeof next==='object'?next:{}).map(([k,v])=>[String(k),String(v)]))}finally{suppressChanges=false}}
   };
 
-  const authStorage={
-    getItem:key=>{try{return sessionStorage.getItem(key)}catch(_){return null}},
-    setItem:(key,value)=>{try{sessionStorage.setItem(key,value)}catch(_){}},
-    removeItem:key=>{try{sessionStorage.removeItem(key)}catch(_){}}
-  };
-  const authClient=window.supabase?.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{
-    auth:{storage:authStorage,persistSession:false,autoRefreshToken:true,detectSessionInUrl:true}
-  })||null;
-  let authCallbackActive=false,authCallbackResolve=null,authCallbackPromise=Promise.resolve();
-  const beginAuthCallback=()=>{
-    authCallbackActive=true;
-    authCallbackPromise=new Promise(resolve=>{authCallbackResolve=resolve});
-  };
-  const finishAuthCallback=()=>{
-    authCallbackActive=false;
-    if(authCallbackResolve){authCallbackResolve();authCallbackResolve=null}
-  };
-  const installPasswordToggles=root=>root.querySelectorAll("[data-password-toggle]").forEach(button=>{
-    button.onclick=()=>{
-      const input=root.querySelector(`#${button.dataset.passwordToggle}`);if(!input)return;
-      const visible=input.type==="text";input.type=visible?"password":"text";
-      button.setAttribute("aria-pressed",String(!visible));button.textContent=visible?"◉":"◎";
-      button.setAttribute("aria-label",visible?"Показати пароль":"Сховати пароль");input.focus();
-    };
-  });
-  const emailConfirmationRedirect=()=>{
-    if(!/^https?:$/.test(location.protocol))return undefined;
-    const url=new URL(location.href);url.search="?email-confirmed=1";url.hash="";return url.href;
-  };
-  const passwordResetRedirect=()=>{
-    if(!/^https?:$/.test(location.protocol))return undefined;
-    const url=new URL(location.href);url.search="?password-reset=1";url.hash="";return url.href;
-  };
-  function showEmailConfirmationIfNeeded(){
-    const query=new URLSearchParams(location.search),hash=new URLSearchParams(location.hash.replace(/^#/,""));
-    if(query.get("email-confirmed")!=="1"&&hash.get("type")!=="signup"&&!hash.get("error_code"))return false;
-    beginAuthCallback();
-    const page=document.createElement("div");page.className="ugtaConfirmPage";page.setAttribute("role","status");page.setAttribute("aria-live","polite");
-    page.innerHTML=`<section class="ugtaConfirmCard"><div class="ugtaConfirmMark" id="ugtaConfirmMark">✓</div><h1 id="ugtaConfirmTitle">Підтверджуємо пошту…</h1><p id="ugtaConfirmText">Перевіряємо захищене посилання. Це займе лише мить.</p><div class="ugtaConfirmSpinner" id="ugtaConfirmSpinner"></div><button class="ugtaConfirmButton" id="ugtaConfirmButton" hidden>Перейти на сайт</button></section>`;
-    document.body.appendChild(page);
-    const finish=(ok,title,text,email="")=>{
-      const mark=page.querySelector("#ugtaConfirmMark");mark.textContent=ok?"✓":"!";mark.classList.toggle("error",!ok);
-      page.querySelector("#ugtaConfirmTitle").textContent=title;page.querySelector("#ugtaConfirmText").textContent=text;
-      page.querySelector("#ugtaConfirmSpinner").remove();
-      if(email){const badge=document.createElement("div");badge.className="ugtaConfirmEmail";badge.textContent=email;page.querySelector(".ugtaConfirmCard").insertBefore(badge,page.querySelector("#ugtaConfirmButton"))}
-      page.querySelector("#ugtaConfirmButton").hidden=false;
-    };
-    (async()=>{
-      const callbackError=hash.get("error_description")||query.get("error_description");
-      if(callbackError){finish(false,"Не вдалося підтвердити пошту",decodeURIComponent(callbackError));return}
-      if(!authClient){finish(false,"Немає з’єднання","Сервіс авторизації недоступний. Перевірте інтернет і відкрийте посилання ще раз.");return}
-      try{
-        await new Promise(resolve=>setTimeout(resolve,180));
-        const {data,error}=await authClient.auth.getSession();if(error)throw error;
-        let user=data.session?.user||null;
-        if(!user){const result=await authClient.auth.getUser();if(!result.error)user=result.data.user}
-        if(user?.email_confirmed_at)finish(true,"Пошту підтверджено!","Ваш акаунт активовано. Тепер можна перейти на сайт і продовжити гру.",user.email||"");
-        else finish(false,"Посилання вже не активне","Пошта ще не підтверджена або термін дії посилання минув. Поверніться на сайт і повторіть вхід.");
-      }catch(error){finish(false,"Помилка підтвердження",error?.message||"Не вдалося перевірити посилання.")}
-    })();
-    page.querySelector("#ugtaConfirmButton").onclick=()=>{
-      const clean=new URL(location.href);clean.searchParams.delete("email-confirmed");clean.searchParams.delete("error_description");clean.hash="";
-      try{history.replaceState({},"",clean.pathname+clean.search)}catch(_){}
-      page.remove();finishAuthCallback();
-    };
-    return true;
+  function accountData(account){
+    account.storage=account.storage&&typeof account.storage==='object'?account.storage:{};
+    account.profile=account.profile&&typeof account.profile==='object'?account.profile:{};
+    account.machine=account.machine&&typeof account.machine==='object'?account.machine:{};
+    return account;
   }
-  function showPasswordRecoveryIfNeeded(){
-    const query=new URLSearchParams(location.search),hash=new URLSearchParams(location.hash.replace(/^#/,""));
-    if(query.get("password-reset")!=="1"&&hash.get("type")!=="recovery")return false;
-    beginAuthCallback();
-    const page=document.createElement("div");page.className="ugtaConfirmPage";page.setAttribute("role","dialog");page.setAttribute("aria-modal","true");
-    page.innerHTML=`<section class="ugtaConfirmCard ugtaRecoveryCard">
-      <div class="ugtaAuthLogo"><img src="img/ug.png" alt=""><div><b>UKRAINE GTA</b><small>БЕЗПЕЧНЕ ВІДНОВЛЕННЯ</small></div></div>
-      <h1>Створіть новий пароль</h1><p>Введіть новий пароль двічі. Після збереження поверніться до входу й авторизуйтеся вручну.</p>
-      <form id="ugtaRecoveryForm" autocomplete="on">
-       <label class="ugtaFieldLabel" for="ugtaRecoveryPassword">Новий пароль</label>
-       <div class="ugtaPasswordWrap"><input class="ugtaAuthInput" id="ugtaRecoveryPassword" name="new-password" type="password" autocomplete="new-password" minlength="8" required placeholder="Щонайменше 8 символів"><button type="button" class="ugtaPasswordToggle" data-password-toggle="ugtaRecoveryPassword" aria-label="Показати пароль" aria-pressed="false">◉</button></div>
-       <label class="ugtaFieldLabel" for="ugtaRecoveryConfirm" style="margin-top:13px">Повторіть новий пароль</label>
-       <div class="ugtaPasswordWrap"><input class="ugtaAuthInput" id="ugtaRecoveryConfirm" name="confirm-password" type="password" autocomplete="new-password" minlength="8" required placeholder="Введіть пароль ще раз"><button type="button" class="ugtaPasswordToggle" data-password-toggle="ugtaRecoveryConfirm" aria-label="Показати пароль" aria-pressed="false">◉</button></div>
-       <button class="ugtaRecoverySubmit" id="ugtaRecoverySubmit" type="submit">Зберегти новий пароль</button>
-      </form>
-      <div class="ugtaRecoveryStatus" id="ugtaRecoveryStatus" role="status" aria-live="polite"></div>
-      <button class="ugtaConfirmButton" id="ugtaRecoveryContinue" type="button" hidden>Перейти до входу</button>
-     </section>`;
-    document.body.appendChild(page);installPasswordToggles(page);
-    const form=page.querySelector("#ugtaRecoveryForm"),status=page.querySelector("#ugtaRecoveryStatus"),submit=page.querySelector("#ugtaRecoverySubmit"),continueButton=page.querySelector("#ugtaRecoveryContinue");
-    const setStatus=(message,type="")=>{status.textContent=message;status.className=`ugtaRecoveryStatus ${type}`};
-    form.onsubmit=async event=>{
-      event.preventDefault();if(!form.reportValidity())return;
-      const password=page.querySelector("#ugtaRecoveryPassword").value,confirm=page.querySelector("#ugtaRecoveryConfirm").value;
-      if(password!==confirm){setStatus("Паролі не збігаються. Введіть однаковий пароль у двох полях.","bad");return}
-      submit.disabled=true;setStatus("Перевіряємо посилання та змінюємо пароль…");
-      try{
-        if(!authClient)throw new Error("Сервіс авторизації тимчасово недоступний.");
-        const {data:sessionData,error:sessionError}=await authClient.auth.getSession();if(sessionError)throw sessionError;
-        if(!sessionData.session)throw new Error("Посилання недійсне або вже застаріло. Надішліть новий лист для відновлення.");
-        const {error}=await authClient.auth.updateUser({password});if(error)throw error;
-        form.hidden=true;setStatus("Пароль успішно змінено. Тепер увійдіть із новим паролем.","good");continueButton.hidden=false;
-      }catch(error){submit.disabled=false;setStatus(error?.message||"Не вдалося змінити пароль.","bad");continueButton.textContent="Повернутися до входу";continueButton.hidden=false}
-    };
-    continueButton.onclick=()=>{
-      const clean=new URL(location.href);clean.searchParams.delete("password-reset");clean.searchParams.delete("error_description");clean.hash="";
-      try{history.replaceState({},"",clean.pathname+clean.search)}catch(_){}
-      page.remove();finishAuthCallback();
-    };
-    return true;
+  function currentAccount(){
+    if(!currentUser)return null;
+    const db=getAccounts(),a=accountData(db[currentUser.id]||{});return db[currentUser.id]?a:null;
   }
-  let currentUser=null;
-  let currentIdUser=null;
-  let saveTimer=0;
-  let saveInFlight=null;
-  let dirty=legacyKeys.length>0;
-  let profilePatch={};
-  let firstSaveLogged=false;
-  let lastRemoteContent={};
-  const remoteStateVersions=new Map();
-  let legacyCloudMigrationPending=false;
-  let legacySingleStoragePending=false;
-
-  const headers=(extra={})=>({
-    apikey:SUPABASE_PUBLISHABLE_KEY,
-    Authorization:`Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-    "Content-Type":"application/json",
-    ...extra
-  });
-  const asObject=value=>value&&typeof value==="object"&&!Array.isArray(value)?value:{};
-  const clone=value=>JSON.parse(JSON.stringify(value??{}));
-  async function readRow(){
-    const response=await fetch(`${REST_URL}?id=eq.1&select=content,updated_at`,{headers:headers()});
-    if(!response.ok)throw new Error(`app_data read: HTTP ${response.status}`);
-    const rows=await response.json();
-    if(!rows?.[0])throw new Error("У таблиці app_data немає рядка id=1.");
-    return rows[0];
-  }
-  async function patchRow(content,updatedAt){
-    const url=`${REST_URL}?id=eq.1&updated_at=eq.${encodeURIComponent(updatedAt)}&select=content,updated_at`;
-    const response=await fetch(url,{
-      method:"PATCH",headers:headers({Prefer:"return=representation"}),
-      body:JSON.stringify({content,updated_at:new Date().toISOString()}),keepalive:true
-    });
-    if(!response.ok)throw new Error(`app_data save: HTTP ${response.status}`);
-    const rows=await response.json();
-    return rows?.[0]||null;
-  }
-  async function takeLegacyCloudStorage(user){
-    try{
-      const row=await readRow(),content=asObject(row.content),player=asObject(asObject(content.players)[user.id]);
-      const playerStorage=asObject(player.storage),singleStorage=asObject(content.storage);
-      if(Object.keys(playerStorage).length){legacyCloudMigrationPending=true;legacySingleStoragePending=false;return playerStorage}
-      if(Object.keys(singleStorage).length){legacyCloudMigrationPending=true;legacySingleStoragePending=true;return singleStorage}
-    }catch(error){console.warn("[UGTA] Не вдалося перевірити попереднє збереження.",error)}
-    return {};
-  }
-  async function removeMigratedLegacyCloudData(){
-    if(!legacyCloudMigrationPending||!currentUser)return;
-    for(let attempt=0;attempt<4;attempt++){
-      const row=await readRow(),content=clone(asObject(row.content)),players=asObject(content.players);
-      delete players[currentUser.id];
-      if(Object.keys(players).length)content.players=players;else delete content.players;
-      if(legacySingleStoragePending)delete content.storage;
-      content.normalizedMigration={completedAt:new Date().toISOString(),tables:["ugta_profiles","ugta_server_state","ugta_garage"]};
-      const saved=await patchRow(content,row.updated_at);
-      if(saved){legacyCloudMigrationPending=false;legacySingleStoragePending=false;return}
-    }
-    throw new Error("Не вдалося завершити перенесення збереження.");
-  }
-  function clearMigratedNativeData(){
-    if(!legacyKeys.length)return;
-    try{legacyKeys.forEach(key=>nativeStorage.removeItem(key));legacyKeys.length=0}
-    catch(error){console.warn("[UGTA] Попереднє збереження не вдалося очистити.",error)}
-  }
-  let normalizedSchema=false;
-  const readJson=(key,fallback={})=>{try{const parsed=JSON.parse(storage.getItem(key)||"null");return parsed??fallback}catch(_){return fallback}};
-  const boolFromStorage=(value,fallback=false)=>value===null||value===undefined?fallback:(value===true||value==="1"||value==="true");
-  async function detectNormalizedSchema(){
-    if(!authClient)return false;
-    const {error}=await authClient.from("ugta_profiles").select("user_id").limit(1);
-    if(!error)return true;
-    if(error.code==="PGRST205"||error.code==="42P01"||/ugta_profiles|schema cache|relation/i.test(error.message||""))return false;
-    throw error;
-  }
-  function slotFromCurrentStorage(){
-    const settings=readJson("mtaSimSettings",{}),profile=readJson("mtaAdminProfileV2",{});
-    return {
-      version:4,skinId:Number(profile.skinId)||1,money:Number(storage.getItem("mtaAdminMoneyV1"))||30000,
-      tutorialActive:storage.getItem("mtaPublicTutorialActiveV1")??"1",
-      tutorialDone:storage.getItem("mtaPublicTutorialDoneV1"),postOnline:storage.getItem("mtaPostTutorialOnlineV1")||"80",
-      garage:readJson("mtaPermanentGarage",[]),simSettings:settings,xp:Number(storage.getItem("mtaCityXP"))||0,
-      rep:Number(storage.getItem("mtaCityRep"))||100,closed:Number(storage.getItem("mtaCityClosed"))||0,
-      visualScale:Number(storage.getItem("mtaVisualScaleV3"))||1,youtubeAccess:storage.getItem("mtaYoutubeAccess")==="1"
-    };
-  }
-  function storageToNormalizedRows(){
-    const profileData=readJson("mtaAdminProfileV2",{}),identity=readJson("ugtaGlobalIdentityV1",{});
-    const currentServer=String(storage.getItem("ugtaActiveServerV3")||storage.getItem("mtaSelectedServerV1")||"01").padStart(2,"0");
-    const slots={};
-    for(const [key,value] of Object.entries(storage.export())){
-      if(!key.startsWith("ugtaServerSlotV3:"))continue;
-      try{const slot=JSON.parse(value);if(slot&&typeof slot==="object")slots[key.slice("ugtaServerSlotV3:".length).padStart(2,"0")]=slot}catch(_){}
-    }
-    if(!Object.keys(slots).length)slots[currentServer]=slotFromCurrentStorage();
-    const nickname=String(profileData.nickname||identity.nickname||"").trim()||null;
-    const profile={
-      user_id:currentUser.id,...(currentIdUser?{account_id:currentIdUser}:{}),login:String(currentUser.user_metadata?.login||profilePatch.login||`player_${currentUser.id.slice(0,8)}`),
-      email:String(currentUser.email||""),nickname,skin_id:Math.max(1,Math.round(Number(profileData.skinId)||1)),
-      gender:String(currentUser.user_metadata?.gender||profilePatch.gender||profileData.gender||"male")==="female"?"female":"male",
-      vip:profilePatch.vip===true||profileData.vip===true,
-      referral_source:String(currentUser.user_metadata?.referral_source||profilePatch.referralSource||"").slice(0,64)||null,
-      promo_code:String(currentUser.user_metadata?.promo_code||profilePatch.promoCode||"").trim().toUpperCase().slice(0,32)||null,
-      server:currentServer,devise:String(profilePatch.deviceChoice||document.body.dataset.deviceChoice||"computer")
-    };
-    const states=[],garage=[];
-    Object.entries(slots).forEach(([serverId,raw])=>{
-      const slot={...slotFromCurrentStorage(),...asObject(raw)},settings=asObject(slot.simSettings);
-      states.push({
-        user_id:currentUser.id,...(currentIdUser?{account_id:currentIdUser}:{}),server_id:String(serverId).padStart(2,"0"),money:Math.max(0,Math.round(Number(slot.money)||0)),
-        xp:Math.max(0,Math.round(Number(slot.xp)||0)),reputation:Math.round(Number(slot.rep)||100),
-        closed_reports:Math.max(0,Math.round(Number(slot.closed)||0)),skin_id:Math.max(1,Math.round(Number(slot.skinId)||1)),
-        tutorial_active:boolFromStorage(slot.tutorialActive,true),tutorial_done:boolFromStorage(slot.tutorialDone,false),
-        post_tutorial_online:Math.max(1,Math.round(Number(slot.postOnline)||80)),youtube_access:!!slot.youtubeAccess,
-        visual_scale:Number(slot.visualScale)||1,sim_online:Math.max(1,Math.round(Number(settings.online)||1)),
-        admin_speed:String(settings.adminSpeed||"normal"),report_volume:String(settings.reportVolume||"normal"),
-        settings:Object.fromEntries(Object.entries(settings).filter(([key])=>!["online","adminSpeed","reportVolume"].includes(key)))
-      });
-      (Array.isArray(slot.garage)?slot.garage:[]).forEach((vehicle,index)=>{
-        const data=vehicle&&typeof vehicle==="object"?vehicle:{value:vehicle};
-        const expiresAt=data.expiresAt||data.expires_at||null;
-        garage.push({
-          user_id:currentUser.id,server_id:String(serverId).padStart(2,"0"),
-          vehicle_key:String(data.vehId??data.id??data.vehicleId??index),vehicle:data,
-          vehicle_name:String(data.name||data.vehicleName||"").slice(0,120)||null,
-          color:String(data.color||"").slice(0,80)||null,
-          max_speed_kph:Number.isFinite(Number(data.maxSpeedKph??data.maxSpeed))?Math.max(1,Math.round(Number(data.maxSpeedKph??data.maxSpeed))):null,
-          temporary:!!expiresAt,expires_at:expiresAt
-        });
-      });
-    });
-    return {profile,states,garage};
-  }
-  async function saveNormalized(){
-    const model=storageToNormalizedRows();
-    const {error:profileError}=await authClient.from("ugta_profiles").upsert(model.profile,{onConflict:"user_id"});
-    if(profileError)throw profileError;
-    if(model.states.length){
-      const {data:liveStates,error:liveError}=await authClient.from("ugta_server_state").select("server_id,money,updated_at").eq("user_id",currentUser.id);
-      if(liveError)throw liveError;
-      const liveByServer=new Map((liveStates||[]).map(row=>[String(row.server_id).padStart(2,"0"),row]));
-      model.states.forEach(row=>{
-        const serverId=String(row.server_id).padStart(2,"0"),live=liveByServer.get(serverId),loadedVersion=remoteStateVersions.get(serverId);
-        if(!live||!loadedVersion||live.updated_at===loadedVersion||Number(live.money)===Number(row.money))return;
-        row.money=Math.max(0,Math.round(Number(live.money)||0));
-        const slotKey=`ugtaServerSlotV3:${serverId}`,slot=asObject((()=>{try{return JSON.parse(values.get(slotKey)||"{}")}catch(_){return {}}})());
-        slot.money=row.money;values.set(slotKey,JSON.stringify(slot));
-        const active=String(values.get("ugtaActiveServerV3")||values.get("mtaSelectedServerV1")||"").padStart(2,"0");
-        if(active===serverId)values.set("mtaAdminMoneyV1",String(row.money));
-        console.info(`[UGTA] Оновлено баланс для сервера ${serverId}.`);
-        window.dispatchEvent(new CustomEvent("ugta-cloud-money-updated",{detail:{serverId,money:row.money}}));
-      });
-      const {data:savedStates,error}=await authClient.from("ugta_server_state").upsert(model.states,{onConflict:"user_id,server_id"}).select("server_id,updated_at");
-      if(error)throw error;
-      (savedStates||[]).forEach(row=>remoteStateVersions.set(String(row.server_id).padStart(2,"0"),row.updated_at));
-    }
-    const {error:deleteGarageError}=await authClient.from("ugta_garage").delete().eq("user_id",currentUser.id);
-    if(deleteGarageError)throw deleteGarageError;
-    if(model.garage.length){const {error}=await authClient.from("ugta_garage").insert(model.garage);if(error)throw error}
-    lastRemoteContent=model;profilePatch={};clearMigratedNativeData();await removeMigratedLegacyCloudData();
-    if(!firstSaveLogged)firstSaveLogged=true;
-    return true;
-  }
-  async function saveOnce(){
+  function persistCurrentAccount(immediate=false){
     if(!currentUser)return false;
-    if(normalizedSchema)return saveNormalized();
-    for(let attempt=0;attempt<4;attempt++){
-      const row=await readRow();
-      const content=clone(asObject(row.content));
-      const players=asObject(content.players);
-      const previous=asObject(players[currentUser.id]);
-      players[currentUser.id]={
-        ...previous,
-        profile:{...asObject(previous.profile),login:String(currentUser.user_metadata?.login||previous.profile?.login||""),...profilePatch},
-        storage:storage.export(),
-        updatedAt:new Date().toISOString()
-      };
-      const next={...content,schemaVersion:4,players};
-      const saved=await patchRow(next,row.updated_at);
-      if(saved){lastRemoteContent=asObject(saved.content);profilePatch={};clearMigratedNativeData();if(!firstSaveLogged)firstSaveLogged=true;return true}
-    }
-    throw new Error("Конфлікт одночасного збереження: перевищено кількість повторних спроб.");
-  }
-  async function flush(){
-    clearTimeout(saveTimer);saveTimer=0;
-    if(!currentUser)return false;
-    dirty=true;
-    if(saveInFlight)return saveInFlight;
-    saveInFlight=(async()=>{
-      try{
-        while(dirty){dirty=false;await saveOnce()}
-        return true;
-      }catch(error){dirty=true;console.error("[UGTA] Не вдалося зберегти прогрес. Спробу буде повторено.",error);return false}
-      finally{saveInFlight=null;if(dirty&&currentUser)saveTimer=setTimeout(flush,1800)}
-    })();
-    return saveInFlight;
+    const db=getAccounts(),account=accountData(db[currentUser.id]||{});
+    account.id=currentUser.id;account.email=currentUser.email;account.login=currentUser.user_metadata?.login||account.login||'';
+    account.gender=currentUser.user_metadata?.gender||account.gender||'male';account.metadata={...account.metadata,...safeClone(currentUser.user_metadata)};
+    account.profile={...account.profile,...profilePatch};account.storage=Object.fromEntries(values);
+    account.machine={...account.machine,...machineSnapshot()};account.updatedAt=new Date().toISOString();
+    db[currentUser.id]=account;saveAccounts(db);
+    if(immediate)try{nativeStorage.setItem(SESSION_KEY,currentUser.id)}catch(_){}
+    return true;
   }
   function scheduleSave(){
-    dirty=true;if(!currentUser)return;
-    clearTimeout(saveTimer);saveTimer=setTimeout(flush,800);
+    if(!currentUser)return;
+    clearTimeout(saveTimer);saveTimer=setTimeout(flush,180);
   }
-  async function loadNormalized(user){
-    let [profileResult,stateResult,garageResult]=await Promise.all([
-      authClient.from("ugta_profiles").select("user_id,account_id,login,email,nickname,skin_id,gender,vip,referral_source,promo_code,promo_redeemed_at,telegram_chat_id,telegram_verified_at,created_at,server,devise,updated_at").eq("user_id",user.id).maybeSingle(),
-      authClient.from("ugta_server_state").select("server_id,money,xp,reputation,closed_reports,skin_id,tutorial_active,tutorial_done,post_tutorial_online,youtube_access,visual_scale,sim_online,admin_speed,report_volume,settings,updated_at").eq("user_id",user.id),
-      authClient.from("ugta_garage").select("server_id,vehicle_key,vehicle,vehicle_name,color,max_speed_kph,temporary,expires_at,updated_at").eq("user_id",user.id)
-    ]);
-    if(profileResult.error&&/account_id|gender|vip|referral_source|promo_code|telegram_/i.test(profileResult.error.message||"")){
-      profileResult=await authClient.from("ugta_profiles").select("user_id,login,email,nickname,skin_id,server,devise,created_at,updated_at").eq("user_id",user.id).maybeSingle();
-      console.warn("[UGTA] Частина даних профілю тимчасово недоступна.");
-    }
-    if(garageResult.error&&/vehicle_name|color|max_speed_kph|temporary|expires_at/i.test(garageResult.error.message||"")){
-      garageResult=await authClient.from("ugta_garage").select("server_id,vehicle_key,vehicle,updated_at").eq("user_id",user.id);
-      console.warn("[UGTA] Частина даних гаража тимчасово недоступна.");
-    }
-    if(profileResult.error)throw profileResult.error;if(stateResult.error)throw stateResult.error;if(garageResult.error)throw garageResult.error;
-    const profile=profileResult.data,states=stateResult.data||[],garageRows=garageResult.data||[];
-    remoteStateVersions.clear();states.forEach(row=>remoteStateVersions.set(String(row.server_id).padStart(2,"0"),row.updated_at));
-    if(!profile&&!states.length)return {storage:{},profile:{},hasProgress:false};
-    const result={};
-    const nickname=String(profile?.nickname||"").trim();
-    result.mtaAdminProfileV2=JSON.stringify({nickname,skinId:Number(profile?.skin_id)||1,gender:String(profile?.gender||user.user_metadata?.gender||'male')==='female'?'female':'male',vip:profile?.vip===true});
-    if(nickname)result.ugtaGlobalIdentityV1=JSON.stringify({nickname});
-    const currentServer=String(profile?.server||states[0]?.server_id||"01").padStart(2,"0");
-    result.mtaSelectedServerV1=currentServer;result.ugtaActiveServerV3=currentServer;
-    const garageByServer={};
-    garageRows.forEach(row=>{
-      const id=String(row.server_id).padStart(2,"0"),vehicle={...asObject(row.vehicle)};
-      if(row.vehicle_name&&!vehicle.name)vehicle.name=row.vehicle_name;
-      if(row.color&&!vehicle.color)vehicle.color=row.color;
-      if(Number(row.max_speed_kph)>0&&!vehicle.maxSpeedKph)vehicle.maxSpeedKph=Number(row.max_speed_kph);
-      if(row.expires_at&&!vehicle.expiresAt)vehicle.expiresAt=row.expires_at;
-      (garageByServer[id]||(garageByServer[id]=[])).push(vehicle);
-    });
-    states.forEach(row=>{
-      const serverId=String(row.server_id).padStart(2,"0");
-      const simSettings={...asObject(row.settings),online:Number(row.sim_online)||1,adminSpeed:row.admin_speed||"normal",reportVolume:row.report_volume||"normal"};
-      const slot={
-        version:4,skinId:Number(row.skin_id)||1,money:Number(row.money)||0,
-        tutorialActive:row.tutorial_active?"1":"0",tutorialDone:row.tutorial_done?"1":null,
-        postOnline:String(Number(row.post_tutorial_online)||80),garage:garageByServer[serverId]||[],simSettings,
-        xp:Number(row.xp)||0,rep:Number(row.reputation)||100,closed:Number(row.closed_reports)||0,
-        visualScale:Number(row.visual_scale)||1,youtubeAccess:!!row.youtube_access
-      };
-      result[`ugtaServerSlotV3:${serverId}`]=JSON.stringify(slot);
-      if(serverId===currentServer){
-        result.mtaAdminProfileV2=JSON.stringify({nickname,skinId:slot.skinId,gender:String(profile?.gender||user.user_metadata?.gender||'male')==='female'?'female':'male',vip:profile?.vip===true});
-        result.mtaAdminMoneyV1=String(slot.money);result.mtaPublicTutorialActiveV1=slot.tutorialActive;
-        if(slot.tutorialDone)result.mtaPublicTutorialDoneV1=slot.tutorialDone;
-        result.mtaPostTutorialOnlineV1=slot.postOnline;result.mtaPermanentGarage=JSON.stringify(slot.garage);
-        result.mtaSimSettings=JSON.stringify(slot.simSettings);result.mtaCityXP=String(slot.xp);result.mtaCityRep=String(slot.rep);
-        result.mtaCityClosed=String(slot.closed);result.mtaVisualScaleV3=String(slot.visualScale);
-        if(slot.youtubeAccess)result.mtaYoutubeAccess="1";
-      }
-    });
-    return {storage:result,profile:profile||{},hasProgress:states.length>0||!!nickname};
+  async function flush(){
+    clearTimeout(saveTimer);saveTimer=0;if(!currentUser)return false;
+    if(saveInFlight)return saveInFlight;
+    saveInFlight=Promise.resolve().then(()=>persistCurrentAccount(true)).finally(()=>{saveInFlight=null});
+    return saveInFlight;
+  }
+  function loadAccountIntoRuntime(account){
+    accountData(account);
+    storage.replace(account.storage||{});
+    profilePatch={...safeClone(account.profile)};
+    currentUser=accountPublicUser(account);
+    currentIdUser=account.accountId||null;
+    account.machine={...account.machine,...machineSnapshot()};
+    const db=getAccounts();db[account.id]=account;saveAccounts(db);
+    try{nativeStorage.setItem(SESSION_KEY,account.id)}catch(_){}
+    window.dispatchEvent(new CustomEvent('ugta-cloud-loaded',{detail:{user:currentUser,profile:account.profile,normalized:false,local:true}}));
   }
   async function attachUser(user){
-    if(!user)throw new Error("Сесію акаунта не знайдено.");
-    currentUser=user;
-    normalizedSchema=await detectNormalizedSchema();
-    if(normalizedSchema){
-      const remote=await loadNormalized(user);
-      {const parsedId=Math.round(Number(remote.profile?.account_id));currentIdUser=Number.isSafeInteger(parsedId)&&parsedId>0?parsedId:null}
-      const transient=Object.fromEntries([...values].filter(([key])=>transientKeys.has(key)));
-      const legacyRemote=await takeLegacyCloudStorage(user);
-      const merged=remote.hasProgress?{...transient,...remote.storage}:{...legacyRemote,...legacy,...transient};
-      storage.replace(merged);
-      profilePatch={...asObject(remote.profile),deviceChoice:document.body.dataset.deviceChoice||remote.profile.devise||"computer"};
-      dirty=true;
-      console.info("[UGTA] Прогрес завантажено.");
-      await flush();
-      window.dispatchEvent(new CustomEvent("ugta-cloud-loaded",{detail:{user,profile:remote.profile,normalized:true}}));
-      return user;
-    }
-    const row=await readRow();
-    const content=asObject(row.content);
-    lastRemoteContent=content;
-    const player=asObject(asObject(content.players)[user.id]);
-    {const parsedId=Math.round(Number(player.profile?.account_id));currentIdUser=Number.isSafeInteger(parsedId)&&parsedId>0?parsedId:null}
-    const remoteStorage=asObject(player.storage);
-    const oldSingleUserStorage=Object.keys(asObject(content.storage)).length?asObject(content.storage):{};
-    const merged=Object.keys(remoteStorage).length?{...legacy,...remoteStorage}:{...oldSingleUserStorage,...legacy};
-    storage.replace(merged);
-    profilePatch={...asObject(player.profile),deviceChoice:document.body.dataset.deviceChoice||"computer",migratedAt:player.profile?.migratedAt||new Date().toISOString()};
-    dirty=true;
-    console.warn("[UGTA] Використовується сумісний режим збереження прогресу.");
-    await flush();
-    window.dispatchEvent(new CustomEvent("ugta-cloud-loaded",{detail:{user,profile:{...player.profile,...profilePatch}}}));
-    return user;
+    if(!user)throw new Error('Локальний акаунт не знайдено.');
+    const db=getAccounts(),account=db[user.id];if(!account)throw new Error('Дані локального акаунта не знайдено.');
+    loadAccountIntoRuntime(account);return currentUser;
   }
   async function session(){
-    if(!authClient)return null;
-    const {data,error}=await authClient.auth.getSession();
-    if(error)throw error;
-    return data.session?.user||null;
+    try{const id=nativeStorage.getItem(SESSION_KEY),db=getAccounts();if(!id||!db[id])return null;return accountPublicUser(db[id])}catch(_){return null}
   }
   async function prepareFreshLogin(){
-    if(!authClient)return;
     if(currentUser)await flush();
-    const {error}=await authClient.auth.signOut({scope:"local"});
-    if(error&&!/session.*missing/i.test(error.message||""))console.warn("[UGTA AUTH] Не вдалося очистити попередню локальну сесію.",error);
-    currentUser=null;currentIdUser=null;
+    currentUser=null;currentIdUser=null;values=new Map();profilePatch={};
+    try{nativeStorage.removeItem(SESSION_KEY)}catch(_){}
   }
-  async function register({login,email,password,gender='male',referralSource='',promoCode=''}){
-    if(!authClient)throw new Error("Сервіс авторизації тимчасово недоступний. Перевірте інтернет-з’єднання.");
-    const availability=await authClient.rpc("ugta_login_available",{candidate:login});
-    if(!availability.error&&availability.data===false)throw new Error("Цей логін уже зайнятий або має неправильний формат.");
-    if(availability.error&&!['PGRST202','42883'].includes(availability.error.code||''))console.warn("[UGTA] Не вдалося перевірити доступність логіна.",availability.error);
-    const redirect=emailConfirmationRedirect();
-    const metadata={login,gender:gender==='female'?'female':'male',referral_source:String(referralSource||'').slice(0,64),promo_code:String(promoCode||'').trim().toUpperCase().slice(0,32)};
-    const {data,error}=await authClient.auth.signUp({email,password,options:{data:metadata,...(redirect?{emailRedirectTo:redirect}:{})}});
-    if(error)throw error;
-    if(data.session?.user)await attachUser(data.session.user);
-    return data;
+  function loginTaken(login,email){
+    const db=getAccounts(),l=normalizeLogin(login),e=normalizeEmail(email);
+    return Object.values(db).some(a=>normalizeLogin(a.login)===l||normalizeEmail(a.email)===e);
+  }
+  function register({login,email,password,gender='male',referralSource='',promoCode=''}){
+    const cleanLogin=String(login||'').trim(),cleanEmail=normalizeEmail(email),cleanPassword=String(password||'');
+    if(!/^[\p{L}\p{N}_.-]{3,24}$/u.test(cleanLogin))throw new Error('Логін може містити літери, цифри, крапку, дефіс і підкреслення.');
+    if(cleanPassword.length<8)throw new Error('Пароль має містити щонайменше 8 символів.');
+    if(!/^\S+@\S+\.\S+$/.test(cleanEmail))throw new Error('Перевірте правильність електронної пошти.');
+    if(loginTaken(cleanLogin,cleanEmail)){
+      const db=getAccounts(),sameEmail=Object.values(db).find(a=>normalizeEmail(a.email)===cleanEmail);
+      throw new Error(sameEmail?'Акаунт із такою поштою вже існує.':'Цей логін уже зайнятий.');
+    }
+    const id=makeId(),now=new Date().toISOString(),normalizedGender=gender==='female'?'female':'male';
+    const account={id,email:cleanEmail,login:cleanLogin,password:cleanPassword,gender:normalizedGender,metadata:{login:cleanLogin,gender:normalizedGender,referral_source:String(referralSource||''),promo_code:String(promoCode||'').toUpperCase()},referralSource:String(referralSource||''),promoCode:String(promoCode||'').toUpperCase(),createdAt:now,updatedAt:now,storage:{},profile:{login:cleanLogin,email:cleanEmail,gender:normalizedGender},machine:machineSnapshot()};
+    const db=getAccounts();db[id]=account;saveAccounts(db);loadAccountIntoRuntime(account);return {user:currentUser,session:{user:currentUser,local:true}};
   }
   async function signIn({email,password}){
-    if(!authClient)throw new Error("Сервіс авторизації тимчасово недоступний. Перевірте інтернет-з’єднання.");
-    const {data,error}=await authClient.auth.signInWithPassword({email,password});
-    if(error)throw error;
-    await attachUser(data.user);
-    return data;
+    const e=normalizeEmail(email),p=String(password||''),db=getAccounts(),account=Object.values(db).find(a=>normalizeEmail(a.email)===e);
+    if(!account||account.password!==p)throw new Error('Неправильна пошта або пароль.');
+    loadAccountIntoRuntime(account);return {user:currentUser,session:{user:currentUser,local:true}};
   }
-  async function resendSignUp(email){
-    if(!authClient)throw new Error("Сервіс авторизації тимчасово недоступний.");
-    const redirect=emailConfirmationRedirect();
-    const {error}=await authClient.auth.resend({type:"signup",email,options:{...(redirect?{emailRedirectTo:redirect}:{})}});
-    if(error)throw error;
-  }
+  async function signOut(){await flush();currentUser=null;currentIdUser=null;values=new Map();profilePatch={};try{nativeStorage.removeItem(SESSION_KEY)}catch(_){} }
+  function setProfile(partial){profilePatch={...profilePatch,...safeClone(partial)};if(currentUser){currentUser.user_metadata={...currentUser.user_metadata,...safeClone(partial)};const db=getAccounts();const a=accountData(db[currentUser.id]||{});a.profile={...a.profile,...safeClone(partial)};a.metadata={...a.metadata,...safeClone(partial)};a.machine={...a.machine,...machineSnapshot()};db[currentUser.id]=a;saveAccounts(db);scheduleSave()}}
+  async function resendSignUp(){return true}
   async function sendPasswordReset(email){
-    if(!authClient)throw new Error("Сервіс авторизації тимчасово недоступний.");
-    const redirect=passwordResetRedirect();
-    const {error}=await authClient.auth.resetPasswordForEmail(email,{...(redirect?{redirectTo:redirect}:{})});
-    if(error)throw error;
+    const e=normalizeEmail(email),db=getAccounts(),account=Object.values(db).find(a=>normalizeEmail(a.email)===e);if(!account)throw new Error('Акаунт із такою поштою не знайдено.');
+    // У локальному режимі немає поштового сервісу. Створюємо локальний токен,
+    // щоб сама функція відновлення не ламала існуючу систему.
+    writeNativeJson('ugtaLocalPasswordResetV1',{accountId:account.id,email:e,createdAt:Date.now()});return true;
   }
-  const manualDeviceToken=()=>{
-    const key="ugtaManualDeviceTokenV1";let token="";
-    try{token=nativeStorage.getItem(key)||"";if(token.length<16){token=crypto.randomUUID?.()||`${Date.now()}-${Math.random()}-${Math.random()}`;nativeStorage.setItem(key,token)}}catch(_){token=crypto.randomUUID?.()||`${Date.now()}-${Math.random()}`}
-    return token;
-  };
-  async function manualRegistration(action,payload={},authenticated=false){
-    const session=authenticated?await authClient?.auth.getSession():null,accessToken=session?.data?.session?.access_token||'';
-    let response;
-    try{response=await fetch(`${SUPABASE_URL}/functions/v1/ugta-registration`,{
-      method:"POST",headers:{apikey:SUPABASE_PUBLISHABLE_KEY,"Content-Type":"application/json",...(accessToken?{Authorization:`Bearer ${accessToken}`}:{})},
-      body:JSON.stringify({action,...payload})
-    })}catch(_){throw new Error("Сервіс резервних заявок тимчасово недоступний. Спробуйте ще раз або зверніться до адміністрації.")}
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok){const missing=response.status===404?"Сервіс заявок тимчасово недоступний.":"";const error=new Error(result.error||missing||"Не вдалося надіслати заявку. Спробуйте ще раз.");error.status=result.status||"";error.retryAfter=Number(result.retryAfter)||0;throw error}
-    return result;
+  function requestManualRegistration(){throw new Error('У локальному режимі ручне схвалення не потрібне. Зареєструйте акаунт напряму.')}
+  function manualRegistrationStatus(){return Promise.resolve({status:'disabled'})}
+  function resendManualRegistration(){return Promise.resolve({status:'disabled'})}
+  function finalizeManualRegistration(){return Promise.resolve(true)}
+  function telegramStatus(){return Promise.resolve({verified:false,due:false,required:false})}
+  function requestTelegramLogin(){return Promise.resolve({required:false})}
+  function telegramLoginStatus(){return Promise.resolve({status:'approved'})}
+  async function redeemPromo(serverId,promoCode=''){
+    const code=String(promoCode||'').trim().toUpperCase();
+    if(code&& !['URAGAN','VOVA','VITALIK','ELITA','VLAD','OLD'].includes(code))return {applied:false,promoCode:code};
+    if(code){const key=`ugtaPromoRedeemed:${String(serverId||'00').padStart(2,'0')}:${code}`;if(nativeStorage.getItem(key)==='1')return {applied:false,promoCode:code};nativeStorage.setItem(key,'1');const moneyKey='mtaAdminMoneyV1';const money=Math.max(0,Number(storage.getItem(moneyKey)||0))+15000000;storage.setItem(moneyKey,String(money));return {applied:true,promoCode:code,money}}
+    return {applied:false};
   }
-  const requestManualRegistration=({login,email,gender='male',referralSource='',promoCode=''})=>manualRegistration("request",{login,email,gender,referralSource,promoCode,deviceToken:manualDeviceToken(),deviceLabel:`${document.body.dataset.deviceChoice||window.ugtaDetectedDevice||"unknown"} • ${navigator.platform||"browser"}`});
-  const manualRegistrationStatus=clientToken=>manualRegistration("status",{clientToken});
-  const resendManualRegistration=clientToken=>manualRegistration("resend",{clientToken});
-  const finalizeManualRegistration=(clientToken,password)=>manualRegistration("finalize",{clientToken,password});
-  const telegramStatus=()=>manualRegistration('telegram-status',{},true);
-  const requestTelegramLogin=async()=>{
-    let ipAddress='';
-    try{const response=await fetch('https://api.ipify.org?format=json',{cache:'no-store'});if(response.ok){const body=await response.json();ipAddress=String(body?.ip||'').slice(0,64)}}catch(_){}
-    const profile=asObject(currentIdUser),nickname=String(profile.nickname||profile.login||'Гравець').trim().slice(0,32);
-    return manualRegistration('login-request',{nickname,ipAddress},true);
-  };
-  const telegramLoginStatus=clientToken=>manualRegistration('login-status',{clientToken},true);
-  const redeemPromo=(serverId,promoCode='')=>manualRegistration('redeem-promo',{serverId:String(serverId||'01').padStart(2,'0'),promoCode:String(promoCode||'').trim().toUpperCase().slice(0,32)},true);
+  const authClient=null;
   const cloud={
-    storage,authClient,session,register,signIn,resendSignUp,sendPasswordReset,attachUser,flush,scheduleSave,prepareFreshLogin,requestManualRegistration,manualRegistrationStatus,resendManualRegistration,finalizeManualRegistration,telegramStatus,requestTelegramLogin,telegramLoginStatus,redeemPromo,
-    get authCallbackActive(){return authCallbackActive},
-    waitForAuthCallback(){return authCallbackPromise},
-    get user(){return currentUser},
-    get idUser(){return currentIdUser},
-    get remoteContent(){return lastRemoteContent},
-    setProfile(partial){profilePatch={...profilePatch,...asObject(partial)};scheduleSave()},
-    async signOut(){await flush();if(authClient)await authClient.auth.signOut();currentUser=null;currentIdUser=null}
+    storage,authClient,session,register,signIn,resendSignUp,sendPasswordReset,attachUser,flush,scheduleSave,prepareFreshLogin,
+    requestManualRegistration,manualRegistrationStatus,resendManualRegistration,finalizeManualRegistration,telegramStatus,requestTelegramLogin,telegramLoginStatus,redeemPromo,
+    get authCallbackActive(){return authCallbackActive},waitForAuthCallback(){return authCallbackPromise},get user(){return currentUser},get idUser(){return currentIdUser},get remoteContent(){return {}},
+    setProfile,signOut
   };
-  window.ugtaCloudStorage=storage;
-  window.ugtaCloud=cloud;
-  if(!showPasswordRecoveryIfNeeded())showEmailConfirmationIfNeeded();
-  window.addEventListener("pagehide",()=>{if(currentUser)flush()});
-  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&currentUser)flush()});
+  window.ugtaCloudStorage=storage;window.ugtaCloud=cloud;window.ugtaLocalMachineId=machineId;
+  window.ugtaPendingRegistrationGender=window.ugtaPendingRegistrationGender||'male';
+  window.addEventListener('pagehide',()=>{if(currentUser)flush()});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&currentUser)flush()});
 })();
 </script>
 <div id="app">
@@ -5866,13 +5512,14 @@ const PUBLIC_SERVER_KEY='mtaSelectedServerV1';
 const PUBLIC_SERVER_PING_KEY='mtaSelectedServerPingV1';
 const PUBLIC_SERVER_PING_CACHE_KEY='mtaServerPingCacheV1';
 const SERVER_CHOICES=[
+ {id:'00',name:'Тестовий Край',logo:'img/ug.png',hud:'img/ug.png',color:'#ff8a2a',test:true,ping:1},
  {id:'01',name:'Центральна Україна',logo:'img/svg/01s.svg',hud:'img/01.png',color:'#ff8a2a'},
  {id:'02',name:'Західна Україна',logo:'img/svg/02s.svg',hud:'img/02.png',color:'#2da0ff'},
  {id:'03',name:'Східна Україна',logo:'img/svg/03s.svg',hud:'img/03.png',color:'#36c842'},
  {id:'04',name:'Північна Україна',logo:'img/svg/04s.svg',hud:'img/04.png',color:'#7b4dff'},
  {id:'05',name:'Південна Україна',logo:'img/svg/05s.svg',hud:'img/05.png',color:'#ff43b0'},
  {id:'06',name:'Подільський Край',logo:'img/svg/06s.svg',hud:'img/06.png',color:'#22d3d8'},
- {id:'07',name:'Чорноморський Край',logo:'img/svg/07s.svg',hud:'img/07.png',color:'#8f98ab',disabled:true,maintenance:true,ping:999}
+ {id:'07',name:'Чорноморський Край',logo:'img/svg/07s.svg',hud:'img/07.png',color:'#8f98ab',ping:999}
 ];
 function serverById(id){return SERVER_CHOICES.find(s=>s.id===String(id||'').padStart(2,'0'))||SERVER_CHOICES[0]}
 function loadServerPingCache(){
@@ -5882,6 +5529,7 @@ function saveServerPingCache(cache){try{localStorage.setItem(PUBLIC_SERVER_PING_
 let SERVER_PINGS=loadServerPingCache();
 function generateServerPing(id){
  const sid=String(id||'').padStart(2,'0');
+ if(sid==='00')return 1;
  if(sid==='07')return 999;
  if(Number.isFinite(Number(SERVER_PINGS[sid])))return Number(SERVER_PINGS[sid]);
  const presets={
@@ -6598,7 +6246,7 @@ function ugtaApplyCloudStateToRuntime(){
  ugtaPruneExpiredGarage({notify:false});
  state.visualScale=clamp(Number(localStorage.getItem(PUBLIC_VISUAL_SCALE_KEY)||1),.45,7);
  state.youtubeAccess=localStorage.getItem('mtaYoutubeAccess')==='1';
- state.selectedServerId=localStorage.getItem(PUBLIC_SERVER_KEY)||state.selectedServerId||'';
+ state.selectedServerId=localStorage.getItem(PUBLIC_SERVER_KEY)||state.selectedServerId||'00';
  updateServerHudArt?.();
 }
 window.addEventListener('ugta-cloud-money-updated',event=>{
@@ -7981,14 +7629,25 @@ async function ugtaHideWorldEntry({chatWarmup=true}={}){
  clearInterval(ugtaWorldEntryProgressTimer);ugtaSetWorldEntryProgress(100,null,'Готово');await ugtaDelay(310);ugtaWorldEntryCurtain.classList.remove('active');await ugtaDelay(840);if(chatWarmup)ugtaBeginChatWarmup(7000);
 }
 async function ugtaEnterSelectedServer(srv,wrap){
- if(ugtaWorldEntryBusy||srv?.disabled)return;ugtaWorldEntryBusy=true;ugtaChatPreEntrySuppressed=true;ugtaShowWorldEntry(`Сервер ${srv.id} • ${srv.name}`);const started=Date.now();
+ if(ugtaWorldEntryBusy||!srv)return;
+ // 01–07 — це бойові сервери основної гри. Вони відкривають index.html.
+ if(String(srv.id)!=='00'){
+  try{
+   const previous=localStorage.getItem(UGTA_ACTIVE_SERVER_KEY)||localStorage.getItem(PUBLIC_SERVER_KEY);if(previous)ugtaCaptureServerSlot(previous);
+   localStorage.setItem(PUBLIC_SERVER_KEY,String(srv.id).padStart(2,'0'));
+   localStorage.setItem(UGTA_ACTIVE_SERVER_KEY,String(srv.id).padStart(2,'0'));
+  }catch(_){}
+  window.location.href='index.html';
+  return;
+ }
+ ugtaWorldEntryBusy=true;ugtaChatPreEntrySuppressed=true;ugtaShowWorldEntry(`Сервер ${srv.id} • ${srv.name}`);const started=Date.now();
  try{
-  const previous=localStorage.getItem(UGTA_ACTIVE_SERVER_KEY)||localStorage.getItem(PUBLIC_SERVER_KEY);if(previous)ugtaCaptureServerSlot(previous);
-  ugtaRestoreServerSlot(srv.id);updateServerHudArt();renderServerChoiceCards();await ugtaDelay(320);wrap?.classList.add('serverClosing');await ugtaDelay(390);wrap?.classList.remove('show');
+  const previous=localStorage.getItem(UGTA_ACTIVE_SERVER_KEY)||localStorage.getItem(PUBLIC_SERVER_KEY);if(previous&&String(previous)!=='00')ugtaCaptureServerSlot(previous);
+  ugtaRestoreServerSlot('00');updateServerHudArt();renderServerChoiceCards();await ugtaDelay(320);wrap?.classList.add('serverClosing');await ugtaDelay(390);wrap?.classList.remove('show');
   window.__serverSelectionLocked=false;document.body.classList.remove('serverSelectionLocked');heldKeys.clear();
   if(wrap&&typeof wrap.__done==='function'){const done=wrap.__done;wrap.__done=null;await Promise.resolve(done())}
   const remaining=2250-(Date.now()-started);if(remaining>0)await ugtaDelay(remaining);await ugtaHideWorldEntry({chatWarmup:true});
- }catch(error){console.error('[UGTA ENTRY] Не вдалося завершити вхід на сервер.',error);ugtaChatPreEntrySuppressed=false;await ugtaHideWorldEntry({chatWarmup:false})}
+ }catch(error){console.error('[UGTA ENTRY] Не вдалося завершити вхід на тестовий сервер.',error);ugtaChatPreEntrySuppressed=false;await ugtaHideWorldEntry({chatWarmup:false})}
  finally{ugtaWorldEntryBusy=false;wrap?.classList.remove('serverClosing')}
 }
 async function ugtaReturnServerPickerToLogin(wrap){
@@ -8005,7 +7664,7 @@ renderServerChoiceCards=function(){
  SERVER_CHOICES.forEach((srv,idx)=>{
   const card=document.createElement(srv.disabled?'div':'button');if(!srv.disabled)card.type='button';
   card.className=`serverChoiceCard ${srv.disabled?'maintenance':''} ${state.selectedServerId===srv.id?'selected':''}`;card.style.animationDelay=`${idx*42}ms`;card.dataset.serverId=srv.id;
-  const pingClass=serverPingClass(srv.ping);card.innerHTML=`<div class="serverChoiceLogoWrap"><img class="serverChoiceLogo" src="${srv.logo}" alt="${srv.id}"></div><div class="serverChoiceText"><div class="serverChoiceName">${srv.name}</div><div class="serverChoiceMeta">${srv.maintenance?'<div class="serverChoicePing bad">Технічні роботи • 999 ms</div>':`<div class="serverChoicePing ${pingClass}">${srv.ping} ms</div>`}</div></div>`;
+  const pingClass=serverPingClass(srv.ping);const serverMeta=srv.id==='00'?'<div class="serverChoicePing good">Локальна гра • дані в браузері</div>':srv.maintenance?'<div class="serverChoicePing bad">Технічні роботи • 999 ms</div>':`<div class="serverChoicePing ${pingClass}">${srv.ping} ms</div>`;card.innerHTML=`<div class="serverChoiceLogoWrap"><img class="serverChoiceLogo" src="${srv.logo}" alt="${srv.id}"></div><div class="serverChoiceText"><div class="serverChoiceName">${srv.name}</div><div class="serverChoiceMeta">${serverMeta}</div></div>`;
   if(!srv.disabled)card.addEventListener('click',()=>ugtaEnterSelectedServer(srv,$('#serverChoiceOverlay')));grid.appendChild(card);
  });
 };
