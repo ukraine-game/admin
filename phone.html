@@ -6175,7 +6175,7 @@ let last=performance.now();const base=updateVehicleHud;
 updateVehicleHud=function(){base();const t=performance.now(),dt=Math.min(1,(t-last)/1000);last=t;const v=state.vehicles.find(x=>x.id===state.adminDrivingVehicleId);if(!v)return;
 const k=vehicleKph(v),p=clamp(k/280,0,1),f=clamp((v.fuel||0)/100,0,1),h=clamp((v.health??1000)/1000,0,1);v.mileage=(v.mileage||0)+k*dt/3600;
 $('#wV').textContent=Math.round(k);$('#wArrow').style.transform=`rotate(${p*300}deg)`;mask('#wArc',210,p*300);mask('#wFuel',210,45*f);mask('#wHp',150-45*h,45*h);
-lamp('l',heldKeys.has('KeyA')||heldKeys.has('ArrowLeft'));lamp('r',heldKeys.has('KeyD')||heldKeys.has('ArrowRight'));lamp('h',h<.3);lamp('e',v.engineOn);lamp('d',v.locked);lamp('g',v.headlights);lamp('b',v.seatbelt);lamp('c',false);lamp('f',f<.2);lamp('p',h<.68);
+const bl=Date.now()%1000<500;lamp('l',bl&&(v.sigl||v.hazardLights));lamp('r',bl&&(v.sigr||v.hazardLights));lamp('h',bl&&v.hazardLights);lamp('e',v.engineOn);lamp('d',v.locked);lamp('g',v.headlights);lamp('b',v.seatbelt);lamp('c',false);lamp('f',f<.2);lamp('p',h<.68);
 $('#wKm').innerHTML=[...String(Math.floor(v.mileage)).padStart(6,'0')].map(d=>`<i>${d}</i>`).join('')}}
 
 /* СТО: логіка з client.lua / server.lua / ShSettings.lua */
@@ -6190,7 +6190,7 @@ const money=n=>formatGameMoney(n),col=n=>n>80?'#8ee963':n>30?'#ffa12d':'#ec2f2f'
 const at=(x,y,html,st='')=>`<div style="left:${x}px;top:${y}px;${st}">${html}</div>`;
 function draw(id){const X='<button class="x" data-a="close"></button>';let w,h,bg,body,cls='';
 if(view==='select'){w=536;h=382;bg='bg_selector';body=[1,2].map(i=>`<button data-a="${i===1?'diag':'simple'}" style="left:${24+(i-1)*248}px;top:92px;width:240px;height:258px;background-image:url(${R}btn_select_${i}.png)"></button>`).join('')}
-else if(view==='simple'){w=465;h=545;bg='bg_car';body=at(360,341,Math.floor((car.health??1000)/10)+'%','font-weight:700')+at(58,437,money(fullCost()),'font-size:20px;font-weight:700')+'<button class="go" data-a="full" style="left:250px;top:445px"></button>'}
+else if(view==='simple'){w=465;h=545;bg='bg_car';body=at(360,370,Math.floor((car.health??1000)/10)+'%','font-weight:700')+at(62,471,money(fullCost()),'font-size:20px;font-weight:700')+'<button class="go" data-a="full" style="left:250px;top:445px"></button>'}
 else{w=1129;h=714;bg='bg';cls='g';body=`<div class="h" style="left:496px;top:28px">${esc(car.modelName||car.name||'Транспорт')}</div>`+at(995,28,Math.floor(car.mileage||0)+' км')+PARTS.slice(0,9).map((p,i)=>`<button class="bk" data-a="part" data-id="${p[0]}" style="left:${425+228*(i%3)}px;top:${197+166*(i/3|0)}px"><img src="${R}${p[2]}.png"><b style="color:${col(val(p[0]))}">${val(p[0])}%</b><small>${p[1]}</small></button>`).join('')+PARTS.slice(9).map((p,i)=>`<button data-a="part" data-id="${p[0]}" style="left:${50+i*156}px;top:628px;width:146px;height:44px;background:#1a1d22">${p[1]} <b style="color:${col(val(p[0]))}">${val(p[0])}%</b></button>`).join('')}
 const z=Math.min(1,innerWidth*.96/w,innerHeight*.94/h);
 box.innerHTML=`<div class="p ${cls}" style="width:${w}px;height:${h}px;zoom:${z};background-image:url(${R}${bg}.png)">${X}${body}</div>`;
@@ -6207,6 +6207,92 @@ if(id==='engine'){car.health=1000;car.burning=car.exploding=false}done(`${p[1]}:
 window.addEventListener('keydown',e=>{if(!window.__wr)return;e.preventDefault();e.stopImmediatePropagation();if(e.key==='Escape')close()},true);
 const blocks=uiBlocksWorldControl;uiBlocksWorldControl=function(){return !!window.__wr||blocks()};
 const act=handleAdminVehicleInteraction;handleAdminVehicleInteraction=function(){const v=state.vehicles.find(x=>Number(x.id)===Number(state.adminDrivingVehicleId));if(v&&nearestStation(REPAIR_STATIONS)){car=v;view='select';window.__wr=true;v.currentSpeed=v.speed=0;heldKeys.clear();box.classList.add('on');draw();return true}return act()};
+}
+/* ===== UPDATE 1.3: поворотники, документи, інвентар, магазин, моделі ===== */
+{
+const D='img/inv/',css=document.createElement('style');css.textContent=`
+#wm{position:fixed;inset:0;z-index:179000;display:none;place-items:center;overflow:auto;background:#000c;color:#fff;font-family:Arial,sans-serif}#wm.on{display:grid}
+#wm .p{position:relative;background:center/100% 100% no-repeat}#wm button{cursor:pointer;color:#fff;border:0}
+#wm .x{position:absolute;right:10px;top:10px;width:36px;height:36px;background:#0009;border-radius:6px;z-index:3}
+.wf{position:absolute;color:#17223a;font:700 15px Arial}
+#wm .wi{width:min(700px,95vw);padding:18px;box-sizing:border-box;background:linear-gradient(160deg,#35254a,#15131f);border-radius:14px}
+.wg{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:8px;max-height:62vh;overflow:auto}
+.ws{position:relative;aspect-ratio:1;background:url(${D}block_1.png) center/100% 100%;border:0}.ws:hover{background-image:url(${D}block_1_h.png)}.ws img{width:74%;height:74%;object-fit:contain}.ws b{position:absolute;right:6px;bottom:4px}
+#wc{position:fixed;z-index:4;background:#111420;border:1px solid #fff3;border-radius:8px;padding:6px;display:grid;gap:4px}#wc button{padding:9px 18px;background:#262b3d;border-radius:5px}
+.wk{position:absolute;top:130px;width:215px;height:390px;background:#1a1a27;border-radius:10px;text-align:center}.wk img{width:180px;height:190px;object-fit:contain;margin-top:14px}.wk h4{margin:14px 6px;font-size:17px}.wk p{font-size:20px;color:#8ee963}.wk button{width:170px;height:46px;background:#e8462e;border-radius:6px;font-weight:700}
+#wBag{position:fixed;right:10px;top:42%;z-index:60;display:none;width:46px;height:46px;border-radius:50%;border:0;background:#000a;font-size:22px}body[data-device-choice="phone"] #wBag,body[data-device-choice="tablet"] #wBag{display:block}
+#w_l,#w_r,#w_h{pointer-events:auto;cursor:pointer}
+@media(max-aspect-ratio:4/5){#wm .shop{width:94vw!important;height:auto!important;zoom:1!important;background:#14121b!important;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:56px 8px 8px}.shop .wk{position:static;width:auto;height:auto;padding-bottom:12px}.shop .wk img{width:90%;height:110px}.shop .wk button{width:90%}.shop .tab{display:none}}`;
+document.head.appendChild(css);
+const box=document.createElement('div');box.id='wm';document.body.appendChild(box);
+const snd=f=>{const a=new Audio(D+f);a.volume=.5;a.play().catch(()=>{})},money=n=>formatGameMoney(n);
+const close=()=>{box.classList.remove('on');box.innerHTML='';window.__wm=false};
+const show=(html,w,h,bg,cls='')=>{const z=w?Math.min(1,innerWidth*.95/w,innerHeight*.92/h):1;box.innerHTML=`<div class="p ${cls}" style="${w?`width:${w}px;height:${h}px;zoom:${z};`:''}${bg?`background-image:url(${D}${bg})`:''}"><button class="x" data-x>✕</button>${html}</div>`;box.classList.add('on');window.__wm=true;heldKeys.clear()};
+const blocks=uiBlocksWorldControl;uiBlocksWorldControl=function(){return !!window.__wm||blocks()};
+const me=()=>state.vehicles.find(v=>Number(v.id)===Number(state.adminDrivingVehicleId));
+const near=()=>me()||state.vehicles.map(v=>[Math.hypot(v.x-state.adminPos.x,v.y-state.adminPos.y),v]).filter(a=>a[0]<110).sort((a,b)=>a[0]-b[0])[0]?.[1];
+
+/* інвентар */
+const ITEMS={rem:['Ремкомплект',2000,'Ремонтує авто поруч до 90%'],canister:['Каністра 20 л',8000,'Заливає 20 л в авто поруч'],apt:['Аптечка',1500,'Відновлює 100 HP'],hot:['Французький хот-дог',500,'+30 HP'],battery:['Батарея 25%',3500,'Заряджає акумулятор авто на 25%']};
+let inv={};try{inv=JSON.parse(localStorage.getItem('ugtaInv13'))||{}}catch(_){}
+const save=()=>{try{localStorage.setItem('ugtaInv13',JSON.stringify(inv))}catch(_){}};
+const bag=()=>show(`<h2 style="margin:0 0 4px">Мій інвентар</h2><p style="color:#bbb;margin:0 0 14px">ПКМ або натискання на предмет: дії. I: закрити.</p><div class="wg">${Array.from({length:30},(_,i)=>{const k=Object.keys(inv).filter(k=>inv[k]>0&&ITEMS[k])[i];return k?`<button class="ws" data-item="${k}" title="${ITEMS[k][0]}: ${ITEMS[k][2]}"><img src="${D}${k}.png"><b>${inv[k]}</b></button>`:'<div class="ws"></div>'}).join('')}</div>`,0,0,'','wi');
+function use(k){if(!inv[k])return;const v=near(),fail=m=>toast('Інвентар',m,'bad');
+if(k==='apt'||k==='hot'){if((state.adminHp??100)>=100)return fail('Здоров’я вже повне.');state.adminHp=k==='apt'?100:Math.min(100,state.adminHp+30);snd('eat.mp3')}
+else{if(!v)return fail('Підійдіть ближче до автомобіля.');ensureVehiclePhysics(v);
+if(k==='rem'){if((v.health??1000)>=900)return fail('Стан авто вже 90% або вище.');v.health=900;v.burning=v.exploding=false;v.headlightLeftBroken=v.headlightRightBroken=false;for(const p in v.serviceParts||{})v.serviceParts[p]=Math.max(v.serviceParts[p],90)}
+if(k==='canister'){const cap=Number(v.fuelCapacity)||60,cur=Number.isFinite(v.fuelLiters)?v.fuelLiters:cap*(v.fuel||0)/100;if(cur>=cap-.5)return fail('Бак уже повний.');v.fuelLiters=Math.min(cap,cur+20);v.fuel=v.fuelLiters/cap*100;snd('water.mp3')}
+if(k==='battery'){const s=v.serviceParts||(v.serviceParts={});if((s.battery??100)>=100)return fail('Акумулятор заряджений.');s.battery=Math.min(100,s.battery+25)}}
+inv[k]--;save();updateVehicleHud();if(typeof syncPublicHud==='function')syncPublicHud();toast('Інвентар',`Використано: ${ITEMS[k][0]}`,'good');bag()}
+/* магазин АЗС */
+const shop=()=>show(`<button class="tab" data-x style="position:absolute;left:753px;top:31px;width:152px;height:49px;opacity:0">Головна</button>${Object.entries(ITEMS).map(([k,i],n)=>`<div class="wk" style="left:${23+n*229}px"><img src="${D}${k}.png"><h4>${i[0]}</h4><p>${money(i[1])} грн</p><button data-buy="${k}">Придбати</button></div>`).join('')}`,1188,770,'bg_shop.png','shop');
+const gas=document.querySelector('#ugtaGasStation');
+if(gas){const t=gas.querySelectorAll('.ugtaGasTab')[1];if(t){t.disabled=false;t.addEventListener('click',shop)}css.textContent+='@media(max-width:780px){#ugtaGasStation .ugtaGasTabs{display:flex!important}}'}
+/* документи */
+window.ugtaShowDoc=type=>{const name=esc(SELF_NAME||'Гравець'),[first,...last]=name.split(/[_ ]/),f=(x,y,t)=>`<span class="wf" style="left:${x}px;top:${y}px">${t}</span>`;
+if(type==='passport')show(f(278,134,last.join(' ')||first)+f(278,196,first)+f(278,258,'Чол.')+f(278,320,'Україна')+f(438,134,'1')+f(438,196,'01.01.2000')+f(438,258,'Є')+f(438,320,'29.12.2026')+`<img src="skin/${Number((()=>{try{return JSON.parse(localStorage.getItem(PROFILE_KEY)).skinId}catch(_){return 1}})())||1}.png" onerror="this.remove()" style="position:absolute;left:40px;top:110px;width:200px">`,653,399,'passport.png');
+else if(type==='license')show(f(18,262,name)+[119,162,204,245].map((y,i)=>f(520,y-8,i>1?'✓':'—')).join(''),568,333,'license.png');
+else{const v=near(),T={medical:['Медична книжка',[['Здоров’я',(state.adminHp??100)+' HP'],['Висновок','Придатний']]],technical:['Технічний паспорт',v?[['Транспорт',esc(v.modelName||v.name||'Авто')],['VehID',v.id],['Стан',Math.round((v.health??1000)/10)+'%'],['Пробіг',Math.floor(v.mileage||0)+' км']]:[['Транспорт','Підійдіть до авто']]],labour:['Трудова книжка',[['Посада','Адміністратор'],['Місце роботи','UKRAINE GTA']]]}[type];if(!T)return;
+show(`<h2>${T[0]}</h2><p>Власник: <b>${name}</b></p>${T[1].map(r=>`<p>${r[0]}: <b>${r[1]}</b></p>`).join('')}`,0,0,'','wi')}};
+box.addEventListener('click',e=>{const t=e.target,c=t.closest('[data-use],[data-drop]'),it=t.closest('[data-item]'),b=t.closest('[data-buy]');$('#wc')?.remove();
+if(t.closest('[data-x]')||t===box)return close();
+if(c){if(c.dataset.use)return use(c.dataset.use);inv[c.dataset.drop]--;save();return bag()}
+if(it)return menu(it,e);
+if(b){const i=ITEMS[b.dataset.buy];if(state.adminMoney<i[1])return toast('АЗС','Недостатньо коштів.','bad');if(spendAdminMoney(i[1],'АЗС')===false)return;inv[b.dataset.buy]=(inv[b.dataset.buy]||0)+1;save();snd('buy.wav');toast('АЗС',`${i[0]} додано в інвентар (I).`,'good')}});
+function menu(it,e){$('#wc')?.remove();box.insertAdjacentHTML('beforeend',`<div id="wc" style="left:${Math.min(e.clientX,innerWidth-150)}px;top:${Math.min(e.clientY,innerHeight-100)}px"><button data-use="${it.dataset.item}">Використати</button><button data-drop="${it.dataset.item}">Викинути 1</button></div>`)}
+box.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();const it=e.target.closest('[data-item]');if(it)menu(it,e)});
+/* клавіші */
+const signal=k=>{const v=me();if(!v)return;if(k==='h')v.hazardLights=!v.hazardLights;else{const on=!v['sig'+k];v.sigl=v.sigr=false;v['sig'+k]=on}updateVehicleHud()};
+window.addEventListener('keydown',e=>{const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.offsetParent)return;
+if(window.__wm){e.preventDefault();e.stopImmediatePropagation();if(e.code==='Escape'||e.code==='KeyI')close();return}
+if(e.repeat||uiBlocksWorldControl())return;
+const k=e.code==='KeyQ'?'l':e.code==='KeyE'?'r':e.code==='Period'||e.key==='.'||e.key==='ю'?'h':'';
+if(k&&me()){e.preventDefault();e.stopImmediatePropagation();signal(k)}else if(e.code==='KeyI'){e.preventDefault();e.stopImmediatePropagation();bag()}},true);
+for(const k of ['l','r','h'])$('#w_'+k)?.addEventListener('click',()=>signal(k));
+document.body.insertAdjacentHTML('beforeend','<button id="wBag" aria-label="Інвентар">🎒</button>');$('#wBag').onclick=bag;
+
+/* нові моделі: перед дивиться в +x */
+const R=(x,y,w,h,r,c)=>{ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()};
+const P=(c,...p)=>{ctx.fillStyle=c;ctx.beginPath();p.forEach((a,i)=>ctx[i?'lineTo':'moveTo'](...a));ctx.fill()};
+const both=fn=>{fn(1);ctx.save();ctx.scale(1,-1);fn(-1);ctx.restore()};
+drawVehicle=function(v){const s=state.visualScale,type=Number(v.vehicleTypeId||1),c=v.color||'#3b82c4',on=Date.now()%1000<500,braking=v.id===state.adminDrivingVehicleId&&heldKeys.has('Space');
+if(type===3&&typeof ugtaEnsureTrailer==='function'){const t=ugtaEnsureTrailer(v);ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.angle);ctx.scale(s,s);both(()=>{R(-26,13,11,6,2,'#111');R(-13,13,11,6,2,'#111')});R(-32,-15,64,30,3,'#dfe4e8');for(let x=-24;x<30;x+=8)R(x,-13,2,26,0,'#b7c0c8');R(-32,-15,4,30,1,'#59636d');both(()=>R(-33,8,3,5,1,braking?'#ff2a2a':'#a51d1d'));ctx.restore()}
+ctx.save();ctx.translate(v.x,v.y);ctx.rotate(v.angle||0);ctx.scale(s,s);
+const F=type===1?22:type===3?31:25,B=type===1?-22:-22,H=type===1?11:14;
+if(v.headlights)both(()=>P('rgba(255,244,190,.13)',[F,3],[160,-6],[150,52],[F,8]));
+R(B+2,-H+2,F-B,H*2,8,'#0005');
+both(()=>{R(B+6,H-3,9,6,2,'#0d0f12');R(F-15,H-3,9,6,2,'#0d0f12')});
+if(v.doorsOpen)both(()=>P(c,[6,H-1],[-5,H+10],[-7,H+8],[2,H-1]));
+if(type===1){ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(B+4,-H);ctx.lineTo(9,-H);ctx.quadraticCurveTo(F+2,-H+1,F,-4);ctx.lineTo(F,4);ctx.quadraticCurveTo(F+2,H-1,9,H);ctx.lineTo(B+4,H);ctx.quadraticCurveTo(B,H,B,H-4);ctx.lineTo(B,-H+4);ctx.quadraticCurveTo(B,-H,B+4,-H);ctx.fill();ctx.strokeStyle='#0008';ctx.lineWidth=1;ctx.stroke();
+P('#16222e',[9,-8.5],[2,-7.5],[2,7.5],[9,8.5]);P('#16222e',[-14,-7.5],[-9,-7],[-9,7],[-14,7.5]);R(-9,-8,11,16,2,'#ffffff30');P('#ffffff66',[8,-7],[4,-6],[4,-1],[8,0]);both(()=>{R(11,4,9,1,0,'#0004');R(5,H-1,3,4,1,c)})}
+else{R(B,-H,type===3?28:F-B,H*2,3,type===3?'#2b323b':c);if(type===3){R(5,-H,F-5,H*2,6,c);R(12,-9,9,18,3,'#fff3');R(B+6,-7,14,14,7,'#59636d')}else for(let x=B+6;x<6;x+=7)R(x,-H+3,2,H*2-6,0,'#0003');
+R(F-9,-H+3,5,H*2-6,2,'#16222e');R(F-2,-6,3,12,1,'#1b1f24');both(()=>R(F-10,H-1,3,6,1,'#1b1f24'))}
+both(n=>{R(F-3,H-7,3,5,1,(n>0?v.headlightRightBroken:v.headlightLeftBroken)?'#333':'#fff6b0');R(B,H-7,2.5,5,1,braking?'#ff2020':'#b01818');
+if(on&&(v.hazardLights||(n>0?v.sigr:v.sigl))){ctx.shadowColor='#ffa000';ctx.shadowBlur=10;R(F-5,H-2.5,5,3.5,1,'#ffae00');R(B,H-2.5,5,3.5,1,'#ffae00');ctx.shadowBlur=0}});
+if(v.id===state.adminDrivingVehicleId){ctx.strokeStyle='#4da3ff';ctx.lineWidth=1;ctx.strokeRect(B-3,-H-4,F-B+6,H*2+8)}
+if(v.health<300&&!v.exploding)for(let i=0;i<3;i++){const p=(performance.now()/280+i*1.7)%5;R(F-12-p*4,-6-p*3,8+p*2,8+p*2,9,`rgba(90,90,90,${.45-p*.08})`)}
+if(v.burning){R(5,-9,14,14,7,'#ff5214d0');R(8,-6,8,8,4,'#ffcd28')}
+ctx.restore()};
 }
 })();
 
