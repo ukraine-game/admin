@@ -466,6 +466,7 @@ body[data-device-choice="phone"] #staminaHud,body[data-device-choice="tablet"] #
   if(remembered)route(remembered);
 })();
 </script>
+<script src="js/items.js"></script>
 <script id="ugtaCloudLayer">
 (()=>{
   "use strict";
@@ -1069,7 +1070,7 @@ const heldKeys=new Set();
 const mousePan={active:false,lastX:0,lastY:0};
 
 const PROFILE_KEY="mtaAdminProfileV2";
-const UGTA_FEMALE_SKIN_IDS=new Set([2,5,9,11,12,13,31,32,35,39,41,51,52,55,56,63,64,69,73,75,80,86,93,99,106,111,113,121,129,130,131,132,135,136,138,139,141,142,145,150,153,156,157,158,159,161,162,170,171,172,174,178,180,181,210,211,215,216,218,219,221,222,223,224,229,230,232,241,243,245,246,249,250,251,254,257,261,264,273,274,278,281,286,292,293,295,298,299,301,302,303,304,306,307,308,309,311,6630,6636,6638,6712,6713,6714,6716,6719,6720,6723,6724,6729,6732,6733,6735,6753,6754,6755,6756,6757,6758,6760,6762,6769,6771,6776,6777,6778,6779,6781,6783,6786,6787,6788,6791,6793,6794,6797,6798,6802,6805,6808,6811,6812,6813,6814,6817,6818,6820,6825,6826,6831,6833,6834,6835,6836,6838,6841,6844,6845,6847,6850,6853,6855,6857,6860,6862,6863,1111111314]);
+const UGTA_FEMALE_SKIN_IDS=new Set([6866,6867,6868,6869,6875,6876,6880,6881,6883,6885,6888,6889,6890,6893,6895,6896,6901,7303,7307,7319,7331,7335,2,5,9,11,12,13,31,32,35,39,41,51,52,55,56,63,64,69,73,75,80,86,93,99,106,111,113,121,129,130,131,132,135,136,138,139,141,142,145,150,153,156,157,158,159,161,162,170,171,172,174,178,180,181,210,211,215,216,218,219,221,222,223,224,229,230,232,241,243,245,246,249,250,251,254,257,261,264,273,274,278,281,286,292,293,295,298,299,301,302,303,304,306,307,308,309,311,6630,6636,6638,6712,6713,6714,6716,6719,6720,6723,6724,6729,6732,6733,6735,6753,6754,6755,6756,6757,6758,6760,6762,6769,6771,6776,6777,6778,6779,6781,6783,6786,6787,6788,6791,6793,6794,6797,6798,6802,6805,6808,6811,6812,6813,6814,6817,6818,6820,6825,6826,6831,6833,6834,6835,6836,6838,6841,6844,6845,6847,6850,6853,6855,6857,6860,6862,6863,1111111314]);
 const UGTA_VIP_SKIN_IDS=new Set([237,6739,6740,6741,6742,6743,6744,6745,6746,6747,6748,6749,6750,6751]);
 const DEFAULT_PROFILE={nickname:"",skinId:1,gender:"male",vip:false};
 function ugtaNormalizeGender(value){return String(value||'').toLowerCase()==='female'?'female':'male'}
@@ -1739,7 +1740,7 @@ function drawAdminAvatar(x,y,alpha=1,scale=1,freecamGhost=false){
  }else{
    ctx.fillStyle=freecamGhost?"rgba(78,163,255,.72)":"#4da3ff";ctx.beginPath();ctx.arc(0,0,13,0,Math.PI*2);ctx.fill();ctx.strokeStyle="white";ctx.lineWidth=2;ctx.stroke();
  }
- ctx.fillStyle=nameColor;ctx.font="bold 13px Segoe UI";ctx.fillText(`${SELF_NAME} [1]${state.adminOnDuty?" [ADMIN]":""}`,22,5);
+ ctx.fillStyle=nameColor;ctx.font="bold 13px Segoe UI";ctx.fillText(`${SELF_NAME} [1]`,22,5);
  if(state.adminVoiceHeld)drawVoiceMic(0,-34,state.adminMicLevel);
  ctx.restore();
 }
@@ -2062,7 +2063,7 @@ function applyMute(p,minutes,reason="Не вказано",actor=SELF_NAME){
  const sc=state.scenarioByPlayer.get(p.id);
  if(sc?.type==="flood")state.scenarioByPlayer.delete(p.id);
  log("PUNISH",`${actor} видав MUTE ${p.name}[${p.id}] на ${mins} хв. Причина: ${reason}.`,"punish");
- toast("MUTE",`${p.name}[${p.id}] мовчатиме ${mins} хв.`,"warn");
+ punishChat(actor,p,`чат-мут ${mins} хв`,reason);
 }
 function clearMute(p,actor=SELF_NAME,natural=false){
  if(!p)return;
@@ -2082,7 +2083,7 @@ function applyJail(p,minutes,reason="Не вказано",actor=SELF_NAME){
  p.state="jailed";p.vehicleId=null;
  stopScenarioForPlayer(p.id);
  log("PUNISH",`${actor} видав JAIL ${p.name}[${p.id}] на ${mins} хв. Причина: ${reason}.`,"punish");
- toast("КПЗ",`${p.name}[${p.id}] відправлено до КПЗ на ${mins} хв.`,"warn");
+ punishChat(actor,p,`в'язниця ${mins} хв`,reason);
 }
 function clearJail(p,actor=SELF_NAME,natural=false){
  if(!p)return;
@@ -2421,6 +2422,7 @@ function executePermission(action,values=[]){
 function genericPermission(action,values){log("ADMIN",`${SELF_NAME} виконав ${action.key} ${values.join(" ")}`,"admin");toast(action.name,`Дія виконана: ${values.join(" ")||"без параметрів"}`,"good")}
 function stopScenarioForPlayer(id){state.scenarioByPlayer.delete(id)}
 function adminLog(cmd,desc){log("ADMIN",`${SELF_NAME} ${cmd} — ${desc}.`,"admin");toast("Адмін-дія",desc,"good");addActionToCurrentReport(cmd,desc)}
+function punishChat(a,p,what,r){const i=a===SELF_NAME?1:(state.admins?.find(x=>x.name===a)?.id??2);addChat(`Адміністратор ${a} [${i}] видав покарання гравцю ${p.name} [${p.id}] ${what} по причині: ${r||"Не вказано"}`,"punish")}
 function punishLog(msg){log("PUNISH",msg,"punish");toast("Покарання",msg,"warn")}
 function addActionToCurrentReport(cmd,desc){const r=getReport(state.currentReportId);if(!r||r.status==="Закрито")return;const p=findPlayer(state.selectedPlayerId);if(p&&(r.targetId===p.id||r.reporterId===p.id)){r.actions.push({admin:SELF_NAME,cmd,desc});r.thread.push({role:"system",text:`${SELF_NAME} ${desc}.`});renderReportWorkspace(r)}}
 
@@ -3674,7 +3676,7 @@ drawAdminAvatar=function(x,y,alpha=1,scale=1,freecamGhost=false){
  }
  else{ctx.fillStyle=freecamGhost?'rgba(78,163,255,.48)':'#4da3ff';ctx.beginPath();ctx.roundRect(-9,-21,18,32,6);ctx.fill()}
  if(state.adminWeaponEquipped&&state.adminWeaponAmmo>0&&!freecamGhost){ctx.strokeStyle='#d9e1ea';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(7,-8);ctx.lineTo(24*Math.cos(state.adminFacing),24*Math.sin(state.adminFacing)-8);ctx.stroke()}
- ctx.fillStyle=nameColor;ctx.font='bold 13px Segoe UI';ctx.fillText(`${SELF_NAME} [1]${state.adminOnDuty?' [ADMIN]':''}`,19,4);
+ ctx.fillStyle=nameColor;ctx.font='bold 13px Segoe UI';ctx.fillText(`${SELF_NAME} [1]`,19,4);
  if(state.adminVoiceHeld)drawVoiceMic(0,-40,state.adminMicLevel);
  ctx.restore();
 };
@@ -9324,7 +9326,7 @@ const near=()=>me()||state.vehicles.map(v=>[Math.hypot(v.x-state.adminPos.x,v.y-
 const ITEMS={rem:['Ремкомплект',2000,'Ремонтує авто поруч до 90%'],canister:['Каністра 20 л',8000,'Заливає 20 л в авто поруч'],apt:['Аптечка',1500,'Відновлює 100 HP'],hot:['Французький хот-дог',500,'+30 HP'],battery:['Батарея 25%',3500,'Заряджає акумулятор авто на 25%']};
 let inv={};try{inv=JSON.parse(localStorage.getItem('ugtaInv13'))||{}}catch(_){}
 const save=()=>{try{localStorage.setItem('ugtaInv13',JSON.stringify(inv))}catch(_){}};
-const bag=()=>show(`<h2 style="margin:0 0 4px">Мій інвентар</h2><p style="color:#bbb;margin:0 0 14px">ПКМ або натискання на предмет: дії. I: закрити.</p><div class="wg">${Array.from({length:30},(_,i)=>{const k=Object.keys(inv).filter(k=>inv[k]>0&&ITEMS[k])[i];return k?`<button class="ws" data-item="${k}" title="${ITEMS[k][0]}: ${ITEMS[k][2]}"><img src="${D}${k}.png"><b>${inv[k]}</b></button>`:'<div class="ws"></div>'}).join('')}</div>`,0,0,'','wi');
+const bag=()=>window.ugtaInvOpen();
 function use(k){if(!inv[k])return;const v=near(),fail=m=>toast('Інвентар',m,'bad');
 if(k==='apt'||k==='hot'){if((state.adminHp??100)>=100)return fail('Здоров’я вже повне.');state.adminHp=k==='apt'?100:Math.min(100,state.adminHp+30);snd('eat.mp3')}
 else{if(!v)return fail('Підійдіть ближче до автомобіля.');ensureVehiclePhysics(v);
@@ -9332,6 +9334,7 @@ if(k==='rem'){if((v.health??1000)>=900)return fail('Стан авто вже 90%
 if(k==='canister'){const cap=Number(v.fuelCapacity)||60,cur=Number.isFinite(v.fuelLiters)?v.fuelLiters:cap*(v.fuel||0)/100;if(cur>=cap-.5)return fail('Бак уже повний.');v.fuelLiters=Math.min(cap,cur+20);v.fuel=v.fuelLiters/cap*100;snd('water.mp3')}
 if(k==='battery'){const s=v.serviceParts||(v.serviceParts={});if((s.battery??100)>=100)return fail('Акумулятор заряджений.');s.battery=Math.min(100,s.battery+25)}}
 inv[k]--;save();updateVehicleHud();if(typeof syncPublicHud==='function')syncPublicHud();toast('Інвентар',`Використано: ${ITEMS[k][0]}`,'good');bag()}
+window.__inv13={inv,save,use,ITEMS};
 /* магазин АЗС */
 const shop=()=>show(`<button class="tab" data-x style="position:absolute;left:753px;top:31px;width:152px;height:49px;opacity:0">Головна</button>${Object.entries(ITEMS).map(([k,i],n)=>`<div class="wk" style="left:${23+n*229}px"><img src="${D}${k}.png"><h4>${i[0]}</h4><p>${money(i[1])} грн</p><button data-buy="${k}">Придбати</button></div>`).join('')}`,1188,770,'bg_shop.png','shop');
 const gas=document.querySelector('#ugtaGasStation');
@@ -9377,10 +9380,177 @@ else{R(B,-H,type===3?28:F-B,H*2,3,type===3?'#2b323b':c);if(type===3){R(5,-H,F-5,
 R(F-9,-H+3,5,H*2-6,2,'#16222e');R(F-2,-6,3,12,1,'#1b1f24');both(()=>R(F-10,H-1,3,6,1,'#1b1f24'))}
 both(n=>{R(F-3,H-7,3,5,1,(n>0?v.headlightRightBroken:v.headlightLeftBroken)?'#333':'#fff6b0');R(B,H-7,2.5,5,1,braking?'#ff2020':'#b01818');
 if(on&&(v.hazardLights||(n>0?v.sigr:v.sigl))){ctx.shadowColor='#ffa000';ctx.shadowBlur=10;R(F-5,H-2.5,5,3.5,1,'#ffae00');R(B,H-2.5,5,3.5,1,'#ffae00');ctx.shadowBlur=0}});
-if(v.id===state.adminDrivingVehicleId){ctx.strokeStyle='#4da3ff';ctx.lineWidth=1;ctx.strokeRect(B-3,-H-4,F-B+6,H*2+8)}
+
 if(v.health<300&&!v.exploding)for(let i=0;i<3;i++){const p=(performance.now()/280+i*1.7)%5;R(F-12-p*4,-6-p*3,8+p*2,8+p*2,9,`rgba(90,90,90,${.45-p*.08})`)}
 if(v.burning){R(5,-9,14,14,7,'#ff5214d0');R(8,-6,8,8,4,'#ffcd28')}
 ctx.restore()};
+}
+/* ===== ОНОВЛЕННЯ 1.4 ===== */
+{
+const css=document.createElement('style');css.textContent=`
+@import url(https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;700&display=swap);
+.chatLine.punish{color:#ff5b5b;font-weight:700}
+#inv,#lg{position:fixed;inset:0;font-family:Montserrat,Arial,sans-serif;color:#fff;user-select:none}
+#inv{z-index:179500;background:#07070ccc;display:none}#inv.on{display:block}
+#inv *,#lg *{box-sizing:border-box}
+#iw{position:absolute;left:50%;top:50%;width:1375px;height:797px;background:url(img/inv2/bg.png)}
+#iw div,#iw img{position:absolute}#iw img{pointer-events:none;-webkit-user-drag:none}
+.g{width:437px;height:517px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#666 #fff1}
+#iw .c{width:82px;height:82px;background:url(img/inv2/block_0.png) 0 0/100% 100%;touch-action:none}
+#iw .c:hover{background-image:url(img/inv2/block_0_h.png)}#iw .c.f{background-image:url(img/inv2/block_1.png);cursor:pointer}#iw .c.f:hover{background-image:url(img/inv2/block_1_h.png)}
+#iw .c .ic{left:11px;top:11px;width:60px;height:60px;background-repeat:no-repeat;pointer-events:none}
+.c b{position:absolute;right:6px;bottom:3px;font:500 11px Montserrat}.c i{position:absolute;left:1px;top:1px;width:22px;height:22px;background:#333;font:500 12px/22px Montserrat;text-align:center;font-style:normal}.c i.on{background:#fff;color:#000}
+.c s{position:absolute;inset:0;display:grid;place-items:center;text-align:center;text-decoration:none;font-size:10px;color:#777}
+#iw button,#im button{border:0;padding:0;cursor:pointer;background:center/100% 100% no-repeat;position:absolute}
+#im{position:fixed;width:342px;min-height:315px;background:#111315 url(img/inv2/modal.png) no-repeat;z-index:3;animation:imo .3s ease}@keyframes imo{from{transform:scale(0);opacity:0;transform-origin:0 0}}
+#im>*{position:absolute}#im .pn{left:0;top:159px;width:342px;height:205px}#im input{position:absolute;left:30px;top:68px;width:250px;background:none;border:0;color:#fff;font:500 14px Montserrat;outline:0}#im input[type=range]{top:100px;width:282px;accent-color:#fff}
+#gh{position:fixed;width:52px;height:52px;pointer-events:none;z-index:5;transform:translate(-50%,-50%)}
+#snow{position:fixed;inset:0;pointer-events:none;z-index:150000}
+#snp{position:fixed;right:20px;top:220px;z-index:180000;background:#101418f2;border-radius:12px;padding:14px;width:240px;color:#fff;font:13px Montserrat,Arial}#snp label{display:block;margin:8px 0}#snp input[type=range]{width:100%}
+#lg{z-index:2147483000;background:#0b0d12 url(img/auth/black.png) center/cover;display:none;overflow:hidden}#lg.on{display:block}
+#lw{position:absolute;left:50%;top:50%}
+#lw button{position:absolute;border:0;padding:0;background:center/100% 100% no-repeat;cursor:pointer}
+#lw input{position:absolute;left:40px;width:440px;height:58px;background:none;border:0;outline:0;color:#fff;font:500 15px Montserrat;padding:0 18px 0 48px}
+#lw p{position:absolute;left:30px;right:30px;margin:0;text-align:center;color:#ff7b5a;font-size:13px}`;
+document.head.appendChild(css);
+const el=(h,p=document.body)=>{p.insertAdjacentHTML('beforeend',h);return p.lastElementChild};
+const ls=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}},ss=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}};
+
+/* --- покарання в чат --- */
+punishLog=function(msg){log("PUNISH",msg,"punish");const m=msg.match(/^(.*?) (?:(видав|зняв) )?(BAN|WARN|KICK)(?: з)? (.*?)\[(\d+)\](?: на (\d+) дн)?\.?(?: Причина: (.*?))?\.*$/);
+if(!m)return addChat(msg,'punish');const[,a,off,t,n,id,d,r]=m,kind={BAN:'бан',WARN:'попередження',KICK:'кік'}[t];
+if(off==='зняв')return addChat(`Адміністратор ${a} [1] зняв ${kind} гравцю ${n} [${id}]`,'punish');
+punishChat(a,{name:n,id},kind+(d?` ${d} дн`:''),r)};
+
+/* --- авто: нік замість скіна --- */
+const dv=drawVehicle;drawVehicle=function(v){dv(v);const me=v.id===state.adminDrivingVehicleId,p=me?null:state.players.find(p=>p.vehicleId===v.id);if(!me&&!p)return;
+const s=state.visualScale;ctx.save();ctx.font=`bold ${Math.max(9,11*Math.sqrt(s))}px Segoe UI,Arial`;ctx.textAlign='center';ctx.lineWidth=3;ctx.strokeStyle='#000b';
+const t=me?`${SELF_NAME} [1]`:`${p.name} [${p.id}]`,y=v.y-22*s;ctx.strokeText(t,v.x,y);ctx.fillStyle=me&&state.adminOnDuty?'#ff4d4d':'#fff';ctx.fillText(t,v.x,y);ctx.restore()};
+const da=drawAdminAvatar;drawAdminAvatar=function(x,y,a,s,g){if(!g&&state.adminDrivingVehicleId)return;return da(x,y,a,s,g)};
+const dp=drawPlayer;drawPlayer=function(p){if(p?.vehicleId&&state.vehicles.some(v=>v.id===p.vehicleId))return;return dp(p)};
+
+/* --- сніг --- */
+const cfg=Object.assign({on:true,count:220,speed:1,size:1,steps:true},ls('ugtaSnow',{}));
+const sc=el('<canvas id="snow"></canvas>'),g=sc.getContext('2d');let fl=[],lt=performance.now(),px=0,py=0,st=0,si=0;
+const snd=[1,2,3,4].map(i=>{const a=new Audio(`snd/step${i}.wav`);a.volume=.1;return a});
+(function tick(t){const dt=Math.min(.05,(t-lt)/1000)||0;lt=t;const W=innerWidth,H=innerHeight;if(sc.width!==W||sc.height!==H){sc.width=W;sc.height=H}g.clearRect(0,0,W,H);
+if(cfg.on){while(fl.length<cfg.count)fl.push({x:Math.random()*W,y:Math.random()*H,z:.3+Math.random()*.7,p:Math.random()*7});fl.length=cfg.count;g.fillStyle='#fff';
+for(const f of fl){f.y+=(30+90*f.z)*cfg.speed*dt;f.x+=Math.sin(t/900+f.p)*18*dt;if(f.y>H){f.y=-6;f.x=Math.random()*W}g.globalAlpha=.35+.6*f.z;g.beginPath();g.arc(f.x,f.y,(.8+2.4*f.z)*cfg.size,0,7);g.fill()}}
+const a=state.adminPos;if(a){const d=Math.hypot(a.x-px,a.y-py);px=a.x;py=a.y;if(cfg.steps&&appStarted&&d>.15&&d<60&&!state.adminDrivingVehicleId&&!state.freecam&&t-st>340){st=t;const s=snd[si++%4];s.currentTime=0;s.play().catch(()=>{})}}
+requestAnimationFrame(tick)})(lt);
+const snowMenu=()=>{const o=document.getElementById('snp');if(o)return o.remove();const r=(k,n,a,b,s)=>`<label>${n}<input type="range" data-k="${k}" min="${a}" max="${b}" step="${s}" value="${cfg[k]}"></label>`,c=(k,n)=>`<label><input type="checkbox" data-k="${k}" ${cfg[k]?'checked':''}> ${n}</label>`;
+const p=el(`<div id="snp"><b>❄ Налаштування снігу</b>${c('on','Сніг увімкнено')}${r('count','Кількість',30,600,10)}${r('speed','Швидкість',.3,3,.1)}${r('size','Розмір',.5,2.5,.1)}${c('steps','Хрускіт під ногами')}<button>Закрити</button></div>`);
+p.oninput=e=>{const i=e.target;cfg[i.dataset.k]=i.type==='checkbox'?i.checked:+i.value;ss('ugtaSnow',cfg)};p.querySelector('button').onclick=()=>p.remove()};
+
+/* --- інвентар --- */
+const I=window.__inv13,DB=window.UGTA_ITEMS||{},C=82,
+ui=el('<div id="inv"><div id="iw"></div><img src="img/inv2/help.png" style="position:absolute;left:32px;bottom:24px"></div>'),w=ui.firstChild;
+let extra=ls('ugtaInv14',{hot:[null,null,null,null,null],trunk:{},order:[]}),veh=null,drag=null,z=1;
+const keep=()=>{ss('ugtaInv14',extra);I.save()};
+const info=k=>k.startsWith('skin:')?{n:'Скін '+k.slice(5),d:'Перетягніть цей предмет у комірку «Скін», щоб одягнути його',w:1,img:`skin/${k.slice(5)}.png`}:DB[k]||{n:k,d:'',w:1};
+const icon=(k,s=60)=>{const i=info(k),A=window.UGTA_ATLAS;return i.img?`<img class="ic" src="${i.img}" style="left:${(C-s)/2}px;top:${(C-s)/2}px;width:${s}px;height:${s}px;object-fit:contain">`:`<div class="ic" style="position:absolute;left:${(C-s)/2}px;top:${(C-s)/2}px;width:${s}px;height:${s}px;background-repeat:no-repeat;background-image:url(img/inv2/items.webp);background-size:${A.cols*s}px auto;background-position:${-(i.i%A.cols)*s}px ${-Math.floor(i.i/A.cols)*s}px"></div>`};
+const weight=o=>Math.round(Object.entries(o).reduce((s,[k,n])=>s+info(k).w*n,0)*100)/100;
+const slotOf=k=>{const n=info(k).n;return k.startsWith('skin:')?'skin':/броня/i.test(n)?'armor':/капелюх|шапка|панам/i.test(n)?'Голова':/окуляри|маска|шолом/i.test(n)?'Обличчя':/сумка|рюкзак/i.test(n)?'Спина':''};
+const ARM={'Легка броня':30,'Середня броня':60,'Важка броня':100};
+extra.acs=extra.acs||{};
+const add=(k,n,o=I.inv)=>{o[k]=(o[k]||0)+n;if(o[k]<=0)delete o[k]};
+const cell=(x,y,cls,attr,html='')=>`<div class="c ${cls}" style="left:${x}px;top:${y}px" ${attr}>${html}</div>`;
+const tx=(x,y,wd,t,st='')=>`<div style="left:${x}px;top:${y}px;width:${wd}px;white-space:nowrap;${st}">${t}</div>`;
+const pic=(x,y,src)=>`<img src="img/inv2/${src}.png" style="left:${x}px;top:${y}px">`;
+function grid(o,side,x){const keys=Object.keys(o).filter(k=>o[k]>0);let pos=keys;
+if(side==='me'){extra.order=extra.order.map(k=>keys.includes(k)?k:null);for(const k of keys)if(!extra.order.includes(k)){let i=extra.order.indexOf(null);if(i<0)i=extra.order.length;extra.order[i]=k}pos=extra.order}
+const n=Math.max(30,Math.ceil(pos.length/5)*5)+5;let h='';for(let i=0;i<n;i++){const k=pos[i];h+=cell(i%5*87,(i/5|0)*87,k?'f':'',`data-z="${side}" data-i="${i}" ${k?`data-k="${k}"`:''}`,k?icon(k)+`<b>${o[k]}</b>`:'')}
+return `<div class="g" data-s="${side}" style="left:${x}px;top:148px">${h}</div>`}
+const wt=(x,o,max)=>tx(x,110,200,`<span style="color:${weight(o)>max?'#c41d1d':'#fff'}">⚖ ${weight(o)}</span><span style="color:#81818a">/${max} кг</span>`,'text-align:right;font:500 11px Montserrat');
+function render(){const sy=[...w.querySelectorAll('.g')].map(e=>e.scrollTop),gender=userProfile?.gender==='female'?1:0;
+let h=tx(209,32,198,esc(SELF_NAME),'text-align:center;font:500 18px Montserrat')+tx(336,66,55,'1','color:#a5a5ad;font:500 12px Montserrat')+pic(254,0,'prem')+pic(216,116,'skin_gender_'+gender);
+let n=0;const at=()=>[n%2*87,148+(n++>>1)*87];
+for(const s of ['Голова','Обличчя','Спина']){const k=extra.acs[s];h+=cell(...at(),k?'f':'',`data-z="acs" data-i="${s}"`,k?icon(k):`<s>${s}</s>`)}
+for(let i=0;i<3;i++){const[x,y]=at();h+=pic(x,y,'block_blocked')}
+const ak=extra.armor;h+=cell(...at(),ak?'f':'','data-z="armor"',ak?icon(ak,72):'<img src="img/inv2/block_armor.png" style="left:0;top:0">');
+h+=cell(...at(),'f','data-z="skin"',`<img src="skin/${userProfile?.skinId||1}.png" style="left:1px;top:1px;width:80px;height:80px;object-fit:contain">`);
+h+=grid(I.inv,'me',468)+wt(697,I.inv,50);
+if(veh){const t=extra.trunk[veh.id]||(extra.trunk[veh.id]={});h+=tx(936,108,200,'БАГАЖНИК','font:700 13px Montserrat')+grid(t,'trunk',934)+wt(1163,t,100)}else h+=pic(934,108,'block_bag');
+for(let i=0;i<5;i++){const k=extra.hot[i];h+=cell(468+i*87,715,'',`data-z="hot" data-i="${i}"`,(k?`<div style="opacity:${I.inv[k]?1:.25}">${icon(k)}</div>`:'')+`<i class="${k?'on':''}">${i+1}</i>`)}
+h+=tx(9,757,31,Math.max(1,Math.floor((state.xp||0)/100)+1),'text-align:center;font:500 14px Montserrat')+tx(98,731,140,formatGameMoney(state.adminMoney),'font:500 14px Montserrat')+tx(98,760,140,'0','color:#ffdc49;font:13px Montserrat');
+h+=`<button id="craft" style="left:239px;top:726px;width:199px;height:54px;background-image:url(img/inv2/btn_craft.png)"></button>`;
+w.innerHTML=h;w.querySelectorAll('.g').forEach((e,i)=>e.scrollTop=sy[i]||0);w.querySelector('#craft').onclick=()=>toast('Виготовлення','Немає доступних рецептів.','warn')}
+const noModal=()=>document.getElementById('im')?.remove();
+const click=()=>{const a=new Audio('img/inv/buy.wav');a.volume=.12;a.play().catch(()=>{})};
+function open(){veh=near()||null;z=Math.min(1.4,innerWidth/1410,innerHeight/880);w.style.transform=`translate(-50%,-50%) scale(${z})`;ui.classList.add('on');window.__inv=true;heldKeys.clear();render()}
+const near=()=>state.vehicles.find(v=>v.id===state.adminDrivingVehicleId)||state.vehicles.find(v=>Math.hypot(v.x-state.adminPos.x,v.y-state.adminPos.y)<110);
+const close=()=>{ui.classList.remove('on');noModal();window.__inv=false};
+window.ugtaInvOpen=()=>window.__inv?(noModal(),render()):open();
+const blk=uiBlocksWorldControl;uiBlocksWorldControl=function(){return !!window.__inv||blk()};
+const store=s=>s==='me'?I.inv:(extra.trunk[veh.id]||(extra.trunk[veh.id]={}));
+const move=(k,n,a,b)=>{n=Math.min(n,store(a)[k]||0);if(n<1)return;if(weight(store(b))+info(k).w*n>(b==='me'?50:100))return toast('Інвентар','Недостатньо місця за вагою.','bad');add(k,-n,store(a));add(k,n,store(b));keep();render()};
+const setSkin=id=>{userProfile.skinId=id;persistProfile();loadAdminSkin()};
+function equip(k){const s=slotOf(k);if(!s||!I.inv[k])return false;
+if(s==='skin'){const id=+k.slice(5);if(!ugtaSkinAllowedForGender(id))return toast('Інвентар','Цей скін вам недоступний.','bad'),true;const old=userProfile.skinId;setSkin(id);if(old&&old!==id)add('skin:'+old,1)}
+else if(s==='armor'){if(extra.armor)return true;extra.armor=k;state.adminArmor=ARM[info(k).n]||50}
+else{if(extra.acs[s])return true;extra.acs[s]=k}
+add(k,-1);keep();syncPublicHud?.();render();return true}
+function use(k){if(!I.inv[k])return;if(equip(k))return;if(I.ITEMS[k])return I.use(k);const n=info(k).n;
+if(/хот|борщ|суп|салат|паста|стейк|хліб|яблуко|шоколад|вода|енергетик|ланч|міл|торт|чіпси|омлет|юшка|бинт|пігулки|аптечка/i.test(n)){if((state.adminHp??100)>=100)return toast('Інвентар','Здоров’я вже повне.','bad');state.adminHp=Math.min(100,(state.adminHp??0)+20);add(k,-1);keep();syncPublicHud?.();toast('Інвентар','Використано: '+n,'good');if(window.__inv)render()}else toast('Інвентар','Цей предмет зараз не можна використати.','warn')}
+function modal(k,side,x,y){noModal();const i=info(k),o=store(side),m=el(`<div id="im" style="left:${Math.min(x,innerWidth-350)}px;top:${Math.min(y,innerHeight-375)}px"></div>`,ui);
+const bt=(n,l,t,wd,ht,f)=>{const b=el(`<button style="left:${l}px;top:${t}px;width:${wd}px;height:${ht}px;background-image:url(img/inv2/${n}.png)"></button>`,m);b.onmouseenter=()=>b.style.backgroundImage=`url(img/inv2/${n}_h.png)`;b.onmouseleave=()=>b.style.backgroundImage=`url(img/inv2/${n}.png)`;b.onclick=f};
+m.innerHTML=`<div style="left:92px;top:18px;width:230px;font-weight:500;font-size:14px">${esc(i.n)}</div><div style="left:9px;top:9px;width:82px;height:82px" class="c">${icon(k,45)}</div><div style="left:92px;top:65px;font-size:10px">${o[k]} шт. &nbsp;⚖ ${Math.round(i.w*o[k]*100)/100} кг</div><div style="left:18px;top:101px;width:310px;font-size:11px;opacity:.6">${esc(i.d)}</div>`;
+if(side==='me'){bt('btn_use',0,159,342,52,()=>{noModal();use(k)});bt('btn_remove',0,211,342,52,()=>{m.innerHTML+='';const p=el(`<div class="pn" style="position:absolute;background:url(img/inv2/modal_trash.png)"><input type="number" min="1" max="${o[k]}" value="1"><input type="range" min="1" max="${o[k]}" value="1"></div>`,m),[a,b]=p.querySelectorAll('input');b.oninput=()=>a.value=b.value;
+bt('btn_kick',18,292,156,48,()=>{const n=Math.min(o[k],Math.max(1,+a.value|0));add(k,-n,o);keep();noModal();render()});bt('btn_cancel',182,292,142,48,()=>modal(k,side,x,y))})}
+else bt('btn_tradec',93,200,156,48,()=>{noModal();move(k,o[k],'trunk','me')})}
+ui.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();const c=e.target.closest('[data-k]');if(c)modal(c.dataset.k,c.dataset.z,e.clientX-50,e.clientY-50)});
+ui.addEventListener('pointerdown',e=>{if(e.target.closest('#im'))return;noModal();const c=e.target.closest('[data-z]');if(!c||e.button)return;const s=c.dataset.z,k=c.dataset.k||(s==='hot'?extra.hot[c.dataset.i]:s==='acs'?extra.acs[c.dataset.i]:s==='armor'?extra.armor:'');drag={s,k,i:c.dataset.i,x:e.clientX,y:e.clientY,el:null,shift:e.shiftKey,touch:e.pointerType==='touch'};if(e.pointerType==='touch')c.releasePointerCapture?.(e.pointerId)});
+addEventListener('pointermove',e=>{if(!drag||!window.__inv||!drag.k)return;if(!drag.el){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;drag.el=el(`<div id="gh" class="c">${icon(drag.k,45).replace(/left:[\d.]+px;top:[\d.]+px/,'left:3px;top:3px')}</div>`,ui);const i=drag.el.firstChild;i.style.position='absolute';click()}drag.el.style.left=e.clientX+'px';drag.el.style.top=e.clientY+'px'});
+addEventListener('pointerup',e=>{const d=drag;drag=null;if(!d||!window.__inv)return;d.el?.remove();
+const t=document.elementFromPoint(e.clientX,e.clientY),c=t?.closest('[data-z]'),to=c?.dataset.z||t?.closest('[data-s]')?.dataset.s;
+if(!d.el){ // клік
+if(d.s==='hot'&&d.k){extra.hot[d.i]=null}else if(d.s==='acs'&&d.k){add(d.k,1);delete extra.acs[d.i]}else if(d.s==='armor'&&d.k){add(d.k,1);extra.armor=null;state.adminArmor=0}
+else if(d.s==='skin'){if(userProfile.skinId!==1){add('skin:'+userProfile.skinId,1);setSkin(1)}}else if(d.k&&d.shift&&veh)return move(d.k,1e9,d.s,d.s==='me'?'trunk':'me');else if(d.k&&d.touch)return modal(d.k,d.s,e.clientX-50,e.clientY-50);else return;keep();syncPublicHud?.();return render()}
+if(d.s==='me'){if(to==='hot'&&c)extra.hot[c.dataset.i]=d.k;else if(to==='trunk')return move(d.k,I.inv[d.k],'me','trunk');else if(to===slotOf(d.k)||(to==='acs'&&c.dataset.i===slotOf(d.k)))return equip(d.k);else if(to==='me'&&c){const a=extra.order,j=+c.dataset.i;while(a.length<=j)a.push(null);[a[d.i],a[j]]=[a[j],a[d.i]]}}
+else if(d.s==='trunk'&&to==='me')return move(d.k,store('trunk')[d.k],'trunk','me');keep();render()});
+addEventListener('keydown',e=>{const a=document.activeElement;if(window.__inv){if(/Escape|KeyI/.test(e.code)){e.preventDefault();e.stopImmediatePropagation();close()}else if(a?.tagName!=='INPUT'){e.stopImmediatePropagation()}return}
+if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.offsetParent||e.ctrlKey||e.altKey||uiBlocksWorldControl())return;const m=e.code.match(/^Digit([1-5])$/);if(m&&extra.hot[m[1]-1]){e.preventDefault();e.stopImmediatePropagation();use(extra.hot[m[1]-1])}},true);
+
+/* --- команди --- */
+const pc=processCommand;processCommand=function(raw){const[c,a,b]=String(raw).trim().split(/\s+/),k=c?.toLowerCase();
+if(k==='/clearcar'){const busy=new Set(state.players.map(p=>p.vehicleId).filter(Boolean));busy.add(state.adminDrivingVehicleId);if(state.taxiOrder?.vehicleId)busy.add(state.taxiOrder.vehicleId);
+const n=state.vehicles.length;state.vehicles=state.vehicles.filter(v=>busy.has(v.id));addChat(`Адміністратор ${SELF_NAME} [1] очистив сервер від незайнятих авто (${n-state.vehicles.length} шт.)`,'punish');return true}
+if(k==='/snow'){if(a==='off'||a==='on'){cfg.on=a==='on';ss('ugtaSnow',cfg)}else snowMenu();return true}
+if(k==='/giveitem'||k==='/giveskin'){const key=k==='/giveskin'?'skin:'+(+a):a;if(!a||!(DB[key]||(key.startsWith('skin:')&&+a>0))){const q=(a||'').toLowerCase(),f=Object.keys(DB).filter(x=>q&&DB[x].n.toLowerCase().includes(q)).slice(0,8);toast('/giveitem',f.length?f.map(x=>`${x} — ${DB[x].n}`).join('; '):'Приклад: /giveitem apt 3 або /giveitem рюкзак (пошук)','warn');return true}
+const give=()=>{add(key,Math.max(1,+b||1));keep();toast('Інвентар','Видано: '+info(key).n,'good');if(window.__inv)render()};if(key.startsWith('skin:')){const im=new Image();im.onload=give;im.onerror=()=>toast('/giveskin','Такого скіна немає.','bad');im.src=info(key).img}else give();return true}
+return pc.apply(this,arguments)};
+
+/* --- логін-панель і музика --- */
+const lg=el('<div id="lg"><div id="lw"></div></div>'),lw=lg.firstChild,mus=new Audio('snd/music.mp3');mus.loop=true;mus.volume=.3;
+let mode='main',gender='male',val={};
+const A='img/auth/',play=()=>{if(lg.classList.contains('on')&&mus.paused)mus.play().catch(()=>{})};
+addEventListener('pointerdown',play,true);addEventListener('keydown',play,true);
+const q=s=>document.querySelector(s);
+function draw(){const B=(n,x,y,W,H,a)=>`<button data-a="${a}" data-n="${n}" style="left:${x}px;top:${y}px;width:${W}px;height:${H}px;background-image:url(${A}${n}.png)"></button>`,
+F=(id,y,t,ph)=>`<input data-f="${id}" type="${t}" placeholder="${ph}" value="${esc(val[id]||'')}" style="top:${y}px">`;
+let W=440,H=522,bg='main_bg',h;
+if(mode==='main')h=B('main_btn_login',0,400,440,56,'login')+B('main_btn_reg',0,466,440,56,'register');
+else if(mode==='login'){W=520;H=622;bg='login_bg';h=B('login_btn_mail_c',46,260,214,56,'x')+B('login_btn_phone',260,260,214,56,'phone')+F('email',333,'email','Електронна пошта')+F('pass',403,'password','Пароль')+B('login_btn_back',40,490,186,62,'main')+B('login_btn_login',234,490,246,62,'go')+B('login_reset_password',135,575,250,16,'reset')}
+else{W=520;H=840;bg='reg_bg';h=B('reg_man'+(gender==='male'?'_c':''),46,326,214,56,'male')+B('reg_girl'+(gender==='female'?'_c':''),260,326,214,56,'female')+F('login',399,'text','Логін')+F('email',469,'email','Електронна пошта')+F('pass',539,'password','Пароль (від 8 символів)')+B('reg_btn_back',40,640,186,62,'main')+B('reg_btn_next',234,640,246,62,'go')+B('reg_btn_login',158,788,204,16,'login')}
+const z=Math.min(1,innerWidth*.96/W,innerHeight*.96/H);
+lw.style.cssText=`width:${W}px;height:${H}px;background:url(${A}${bg}.png) top center no-repeat;transform:translate(-50%,-50%) scale(${z})`;lw.innerHTML=h+`<p style="top:${H-(mode==='main'?-8:mode==='login'?22:100)}px"></p>`}
+lw.addEventListener('input',e=>val[e.target.dataset.f]=e.target.value);
+lw.addEventListener('keydown',e=>{e.stopPropagation();play();if(e.key==='Enter')submit()});
+lw.addEventListener('click',e=>{const a=e.target.dataset.a;if(!a)return;if(a==='go')return submit();if(a==='male'||a==='female'){gender=a;return draw()}
+if(a==='phone'||a==='reset'){if(a==='reset'){q('#ugtaForgotPassword')?.click();const i=q('#ugtaResetEmail');if(i&&val.email){i.value=val.email;q('#ugtaResetRequestForm').requestSubmit();return}}lw.querySelector('p').textContent=a==='phone'?'Вхід за телефоном недоступний, скористайтесь поштою.':'Введіть пошту та натисніть ще раз.';return}
+if(a!=='x'){mode=a;draw()}});
+function submit(){const set=(s,v)=>{const i=q(s);if(i){i.value=v||'';i.dispatchEvent(new Event('input',{bubbles:true}))}},reg=mode==='register';
+q(`[data-auth-mode="${mode}"]`)?.click();
+if(reg){q(`[data-register-gender="${gender}"]`)?.click();q('[data-register-referral="other"]')?.click();set('#ugtaRegisterLogin',val.login);set('#ugtaRegisterEmail',val.email);set('#ugtaRegisterPassword',val.pass)}
+else{set('#ugtaLoginEmail',val.email);set('#ugtaLoginPassword',val.pass)}
+const f=q(reg?'#ugtaRegisterForm':'#ugtaLoginForm'),bad=[...f.querySelectorAll('input')].find(i=>!i.checkValidity());
+if(bad){lw.querySelector('p').textContent=reg?'Перевірте логін, пошту та пароль (від 8 символів).':'Введіть пошту та пароль.';return}f.requestSubmit()}
+draw();
+setInterval(()=>{let n=q('#ugtaRegisterForm');while(n?.parentElement&&n.parentElement!==document.body)n=n.parentElement;
+const s=n&&getComputedStyle(n),show=!!n&&!n.hidden&&s.display!=='none'&&s.visibility!=='hidden'&&!window.ugtaCloud.user&&!document.body.classList.contains('deviceChoicePending');
+if(show!==lg.classList.contains('on')){lg.classList.toggle('on',show);if(show){mode='main';val.email=q('#ugtaLoginEmail')?.value||'';val.pass=q('#ugtaLoginPassword')?.value||'';draw();play()}else mus.pause()}
+if(show){const m=q('#ugtaAuthStatus')?.textContent.trim(),p=lw.querySelector('p');if(m)p.textContent=m}},250);
+addEventListener('ugta-cloud-loaded',()=>{mus.pause();mus.currentTime=0;lg.classList.remove('on');val={}});
 }
 })();
 
